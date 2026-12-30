@@ -10,10 +10,12 @@
     "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
+    "lint": "oxlint --deny-warnings entrypoints",
     "compile": "tsc --noEmit",
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
+    "oxlint": "^1.100.0",
     "typescript": "^5.8.3",
     "wxt": "^0.20.6"
   },
