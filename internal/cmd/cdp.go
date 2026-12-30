@@ -115,7 +115,6 @@ func readDevToolsActivePortFile(path string) (*CDPEndpoint, error) {
 // Never attaches to ephemeral Claude/tmp scratchpad profiles.
 func discoverLiveChrome() (*CDPEndpoint, error) {
 	primary := chromeUserDataDir()
-	candidates := chromeUserDataDirCandidates()
 
 	var ephemeralHits []string
 	var lastErr error
@@ -135,7 +134,7 @@ func discoverLiveChrome() (*CDPEndpoint, error) {
 	}
 
 	// 2) Other running Chrome user-data-dirs (non-ephemeral only).
-	for _, dir := range candidates {
+	for _, dir := range chromeUserDataDirCandidates() {
 		if primary != "" && sameChromeUserDataDir(dir, primary) {
 			continue
 		}
