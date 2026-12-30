@@ -715,11 +715,14 @@ func buildPtyCommand(tty pty.Pty, id, mode, app string, args []string, cwd strin
 		"AGENT_BROWSER_SESSION": browserSessionName(id),
 	})
 
-	if cwd != "" {
-		cmd.Dir = cwd
-	} else {
-		cmd.Dir = os.Getenv("HOME")
+	if cwd == "" {
+		dir, err := ensureWorkspace()
+		if err != nil {
+			return nil, err
+		}
+		cwd = dir
 	}
+	cmd.Dir = cwd
 
 	// Do not heal/close --all here: that nukes sibling PTY browser sessions.
 	// Gate heals on the first browser command when the CDP fingerprint changes.

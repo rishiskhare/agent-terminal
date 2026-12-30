@@ -54,7 +54,7 @@ Then load the extension in Chrome:
 
 This extension uses Vercel’s [agent-browser](https://github.com/vercel-labs/agent-browser) CLI, so the extension never touches page DOM. Browser automation runs using normal CLI tools inside the PTY. Agent Terminal does not add heavy MCP servers or a custom automation stack.
 
-It is a real terminal in Chrome’s side panel: your shell, local files, `git`, language toolchains, existing CLI/agent tools, and whatever else is on your `PATH`. By default, coding agents are guided to use agent-browser on your live Chrome tabs through an [AGENTS.md](internal/cmd/embed/AGENTS.md) file (custom instructions can be configured by directly editing this file).
+It is a real terminal in Chrome’s side panel: your shell, local files, `git`, language toolchains, existing CLI/agent tools, and whatever else is on your `PATH`. Side-panel terminals start in `~/.local/share/agent-terminal/workspace`. Its `AGENTS.md` tells coding agents to use agent-browser on your live Chrome tabs, and you can add your own instructions outside the marked block. Agents in your other terminals are not affected. OpenClaw uses its own workspace, so it does not read this file.
 
 Because it is just a terminal, you can use any browser automation you prefer: [agent-browser](https://github.com/vercel-labs/agent-browser), Playwright, Puppeteer, Selenium, Chrome DevTools Protocol, or another CLI/MCP you already trust.
 
@@ -70,7 +70,7 @@ Because it is just a terminal, you can use any browser automation you prefer: [a
 - **Session survival:** close the side panel and reopen later; the agent is still running
 - **Isolated sessions:** concurrent agents each get their own browser session
 - **Live Chrome only:** attaches to your Chrome (never Chrome-for-Testing)
-- **Setup doctor:** detects agent CLIs and sets up launchers plus `AGENTS.md`
+- **Setup doctor:** detects agent CLIs and sets up launchers and the side-panel workspace
 
 ## Live Chrome
 

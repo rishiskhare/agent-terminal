@@ -26,7 +26,11 @@ for those asks unless the user **names** that tool.
 
 Known URL → open that URL; otherwise open a search URL, then `snapshot -i`.
 Act on `@refs`; re-snapshot after navigation or DOM changes.
-Workflow: `agent-browser skills get core --full` (skills may passthrough).
+When the next steps are already known, send them in one call:
+`batch --bail "fill @e1 'Ann'" "click @e3" "snapshot -i"`. Stop the batch at any step whose
+result you must see first. Run `open` by itself, never inside `batch`. Confirm with the user
+before a step that sends, buys or deletes.
+Workflow: `agent-browser skills get core` (skills may passthrough).
 
 ## Do not open Chrome
 

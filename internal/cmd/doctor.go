@@ -176,17 +176,7 @@ func runDoctor(fix bool) (*DoctorStatus, error) {
 			})
 		}
 
-		agentsMDChecks, err := materializeAgentsMD()
-		if err != nil {
-			status.Checks = append(status.Checks, DoctorCheck{
-				ID:     "agentsMD",
-				Label:  "AGENTS.md",
-				Status: "warn",
-				Detail: err.Error(),
-			})
-		} else {
-			status.Checks = append(status.Checks, agentsMDChecks...)
-		}
+		status.Checks = append(status.Checks, fixWorkspace()...)
 
 		if realAgentBrowser != "" {
 			if err := resetAgentBrowserSessions(realAgentBrowser); err != nil {
@@ -207,7 +197,7 @@ func runDoctor(fix bool) (*DoctorStatus, error) {
 			}
 		}
 	} else {
-		status.Checks = append(status.Checks, checkAgentsMD()...)
+		status.Checks = append(status.Checks, checkWorkspace()...)
 	}
 
 	status.Checks = append(status.Checks, checkCodexSandboxNetwork(foundAgents))
