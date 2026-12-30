@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"agent-terminal/internal/jsonrpc"
@@ -36,6 +37,7 @@ const scrollbackBytes = 2 << 20 // 2 MiB
 type Session struct {
 	ID  string
 	Pty pty.Pty
+	Cmd *pty.Cmd
 	Buf *scrollback.Ring
 
 	mu           sync.Mutex
@@ -93,6 +95,7 @@ func (m *SessionManager) Create(cmdFactory func(tty pty.Pty, id string) (*pty.Cm
 	session := &Session{
 		ID:      id,
 		Pty:     tty,
+		Cmd:     cmd,
 		Buf:     scrollback.New(scrollbackBytes),
 		manager: m,
 	}
@@ -155,6 +158,9 @@ func (s *Session) close() {
 		_ = s.client.Close()
 		s.client = nil
 	}
+	// Closing the PTY does not hang up the process while readLoop is still
+	// reading from it.
+	_ = s.Cmd.Process.Signal(syscall.SIGHUP)
 	_ = s.Pty.Close()
 }
 

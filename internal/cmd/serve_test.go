@@ -1,15 +1,53 @@
 package cmd
 
 import (
+	"bytes"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"agent-terminal/internal/scrollback"
+	"github.com/aymanbagabas/go-pty"
 	"github.com/gorilla/websocket"
 )
+
+func TestDestroyEndsProcess(t *testing.T) {
+	sessions := NewSessionManager(0, slog.New(slog.DiscardHandler))
+	session, err := sessions.Create(func(tty pty.Pty, _ string) (*pty.Cmd, error) {
+		return tty.Command("/bin/sh", "-c", "echo ready; exec cat"), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Cmd.Process.Kill() })
+
+	waitFor(t, "output from the process", func() bool {
+		return bytes.Contains(session.Buf.Bytes(), []byte("ready"))
+	})
+	if err := sessions.Destroy(session.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the process to exit", func() bool {
+		return errors.Is(session.Cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
+	})
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
 
 func TestWebSocketAcceptsOnlyExtensionOrigin(t *testing.T) {
 	sessions := NewSessionManager(0, slog.New(slog.DiscardHandler))
