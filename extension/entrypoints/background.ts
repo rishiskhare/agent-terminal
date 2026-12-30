@@ -3,53 +3,28 @@ import { WindowTabState, windowStateKey } from "~/entrypoints/shared/windowTabs"
 import { type Browser } from 'wxt/browser';
 
 export default defineBackground(() => {
-  let _nativePort: Browser.runtime.Port | null = null;
+  // Holds the connection attempt, so that concurrent callers share one host.
+  let nativePort: Promise<Browser.runtime.Port | null> | null = null;
 
-  async function getNativePort(): Promise<Browser.runtime.Port | null> {
-    if (_nativePort) {
-      return _nativePort;
-    }
+  function getNativePort(): Promise<Browser.runtime.Port | null> {
+    nativePort ??= connectNativePort();
+    return nativePort;
+  }
 
+  function connectNativePort(): Promise<Browser.runtime.Port | null> {
     const port = browser.runtime.connectNative("com.agentterminal.native");
 
-    const connected = await new Promise<boolean>((resolve) => {
-      const onDisconnect = () => {
-        port.onDisconnect.removeListener(onDisconnect);
+    return new Promise((resolve) => {
+      port.onDisconnect.addListener(() => {
+        console.warn("Native host disconnected:", browser.runtime.lastError?.message);
+        nativePort = null;
+        resolve(null);
+      });
 
-        if (browser.runtime.lastError) {
-          console.warn("Failed to connect:", browser.runtime.lastError.message);
-          resolve(false);
-        } else {
-          console.warn("Disconnected from native messaging host");
-          resolve(false);
-        }
-      };
-
-      port.onDisconnect.addListener(onDisconnect);
-
-      // Give the port a small window to disconnect if the host doesn't exist.
-      setTimeout(() => {
-        // Still connected after timeout — assume success
-        resolve(true);
-      }, 100); // 100ms is enough — disconnect happens almost instantly on failure
+      // A missing host disconnects almost instantly, so a port that is still
+      // open after 100ms is connected.
+      setTimeout(() => resolve(port), 100);
     });
-
-    if (!connected) {
-      return null;
-    }
-
-    _nativePort = port;
-
-    _nativePort.onDisconnect.addListener(() => {
-      _nativePort = null;
-      if (browser.runtime.lastError) {
-        console.warn("Port disconnected:", browser.runtime.lastError.message);
-      } else {
-        console.warn("Native messaging host disconnected");
-      }
-    });
-
-    return _nativePort;
   }
 
   browser.runtime.onInstalled.addListener(async () => {
@@ -143,6 +118,12 @@ export default defineBackground(() => {
             message: "Native host is not connected",
           }
         });
+      }
+
+      // The host does not reply to messages without an id.
+      if (!msg.id) {
+        nativePort.postMessage(msg);
+        return sendResponse();
       }
 
       const listener = (res: unknown) => {
