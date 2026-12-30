@@ -129,6 +129,7 @@ func TestRemoveLegacyHomeBlocksWithSymlink(t *testing.T) {
 }
 
 func TestBuildPtyCommandWorkingDir(t *testing.T) {
+	withTempAgentDirs(t)
 	useTempHome(t)
 	tty, err := pty.New()
 	if err != nil {
