@@ -7,9 +7,12 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 )
+
+const defaultTheme = "Tomorrow Night"
 
 // config holds the settings in config.json. The file may contain other keys,
 // which updateConfig keeps.
@@ -28,10 +31,14 @@ func configPath() string {
 	return filepath.Join(configDir, "config.json")
 }
 
+// themeFile returns the path of a theme in themeFs.
+func themeFile(theme string) string {
+	return path.Join("themes", theme+".json")
+}
+
 // loadConfig reads config.json and fills in defaults for missing settings.
 func loadConfig() (config, error) {
 	cfg := config{
-		Theme:               "Tomorrow Night",
 		Xterm:               map[string]any{"fontSize": 13},
 		CodexSandboxNetwork: true,
 	}
@@ -40,6 +47,10 @@ func loadConfig() (config, error) {
 	}
 	if cfg.Command == "" {
 		cfg.Command = defaultShell()
+	}
+	// The theme may be unset, or saved by a version that included more themes.
+	if _, err := fs.Stat(themeFs, themeFile(cfg.Theme)); err != nil {
+		cfg.Theme = defaultTheme
 	}
 	return cfg, nil
 }

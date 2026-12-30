@@ -12,7 +12,6 @@ import (
 
 func NewCmdBrowserGate() *cobra.Command {
 	var realBinary string
-	var healOnly bool
 
 	cmd := &cobra.Command{
 		Use:    "browser-gate",
@@ -22,21 +21,17 @@ func NewCmdBrowserGate() *cobra.Command {
 			if realBinary == "" {
 				return fmt.Errorf("browser-gate: --real is required")
 			}
-			if healOnly {
-				return healStaleAgentBrowserSessions(realBinary)
-			}
 			return runBrowserGate(realBinary, args)
 		},
 	}
 	cmd.Flags().StringVar(&realBinary, "real", "", "Path to the real agent-browser binary")
-	cmd.Flags().BoolVar(&healOnly, "heal-only", false, "Clear stale sessions if CDP fingerprint changed, then exit")
 	cmd.Flags().SetInterspersed(false)
 	return cmd
 }
 
 func runBrowserGate(realBinary string, args []string) error {
 	if isBrowserGatePassthrough(args) {
-		return execRealAgentBrowser(realBinary, args, nil)
+		return execRealAgentBrowser(realBinary, args)
 	}
 
 	ep, err := prepareLiveChromeAttach(realBinary)
@@ -49,7 +44,7 @@ func runBrowserGate(realBinary string, args []string) error {
 	}
 
 	gated := rewriteAgentBrowserArgs(args, ep.WSURL, os.Getenv("AGENT_BROWSER_SESSION"))
-	return execRealAgentBrowser(realBinary, gated, nil)
+	return execRealAgentBrowser(realBinary, gated)
 }
 
 func prepareLiveChromeAttach(realBinary string) (*CDPEndpoint, error) {
@@ -76,27 +71,6 @@ func prepareLiveChromeAttach(realBinary string) (*CDPEndpoint, error) {
 		fmt.Fprintf(os.Stderr, "agent-terminal: warning: could not cache CDP fingerprint: %v\n", err)
 	}
 	return ep, nil
-}
-
-func healStaleAgentBrowserSessions(realBinary string) error {
-	ep, err := discoverLiveChrome()
-	if err != nil {
-		// No live endpoint — clear any cold daemon so the next gate call starts clean.
-		return resetAgentBrowserSessions(realBinary)
-	}
-	tcpOK := endpointTCPReachable(ep, cdpTCPTimeout) == nil
-	if !tcpOK {
-		_ = resetAgentBrowserSessions(realBinary)
-		return nil
-	}
-	if needsSessionHeal(ep.Fingerprint) {
-		if err := resetAgentBrowserSessions(realBinary); err != nil {
-			return err
-		}
-	}
-	// Cache fingerprint from soft probe only — never WS-verify here (Allow churn).
-	_ = saveCDPFingerprint(ep.Fingerprint)
-	return nil
 }
 
 // isBrowserGatePassthrough reports commands that must not require live Chrome.
@@ -242,15 +216,11 @@ func rewriteOpenToTabNew(args []string) []string {
 	}
 }
 
-func execRealAgentBrowser(realBinary string, args []string, extraEnv map[string]string) error {
+func execRealAgentBrowser(realBinary string, args []string) error {
 	env := os.Environ()
 	// --cdp and AGENT_BROWSER_AUTO_CONNECT are mutually exclusive in agent-browser.
 	if argsHaveCDP(args) {
 		env = scrubEnvVar(env, "AGENT_BROWSER_AUTO_CONNECT")
-	}
-	for k, v := range extraEnv {
-		env = scrubEnvVar(env, k)
-		env = append(env, k+"="+v)
 	}
 
 	cmd := exec.Command(realBinary, args...)

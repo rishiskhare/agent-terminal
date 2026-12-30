@@ -137,18 +137,12 @@ func TestBuildPtyCommandWorkingDir(t *testing.T) {
 	}
 	defer tty.Close()
 
-	explicit := t.TempDir()
-	for _, tt := range []struct{ cwd, want string }{
-		{"", workspaceDir()},
-		{explicit, explicit},
-	} {
-		cmd, err := buildPtyCommand(tty, "id", "", "", nil, tt.cwd)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cmd.Dir != tt.want {
-			t.Fatalf("cwd %q: got dir %q, want %q", tt.cwd, cmd.Dir, tt.want)
-		}
+	cmd, err := buildPtyCommand(tty, "id", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Dir != workspaceDir() {
+		t.Fatalf("got dir %q, want %q", cmd.Dir, workspaceDir())
 	}
 }
 

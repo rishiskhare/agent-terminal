@@ -15,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -43,8 +42,6 @@ type Session struct {
 	writeMu      sync.Mutex // serializes websocket writes (replay, live, ping)
 	teardownOnce sync.Once
 	client       *websocket.Conn
-	cols         int
-	rows         int
 	closed       bool
 	manager      *SessionManager
 }
@@ -289,27 +286,10 @@ func NewCmdServe() *cobra.Command {
 func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Host {
 	messagingHost := jsonrpc.NewHost(logger, os.Stdin, os.Stdout)
 
-	messagingHost.HandleRequest("initialize", func(input []byte) (any, error) {
-		var params struct {
-			Version   string `json:"version"`
-			BrowserID string `json:"browserId"`
-		}
-
-		if err := json.Unmarshal(input, &params); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal initialize params: %w", err)
-		}
-
-		logger.Info("Received initialize notification", "version", params.Version, "browserId", params.BrowserID)
-		return map[string]any{}, nil
-	})
-
 	messagingHost.HandleRequest("tty.create", func(input []byte) (any, error) {
 		var params struct {
-			Mode string   `json:"mode"`
-			App  string   `json:"app"`
-			Args []string `json:"args"`
-			Cwd  string   `json:"cwd"`
-			File string   `json:"file"`
+			Mode string `json:"mode"`
+			App  string `json:"app"`
 		}
 
 		if len(input) > 0 {
@@ -318,10 +298,10 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 			}
 		}
 
-		mode, app := params.Mode, params.App
-		switch mode {
+		app := params.App
+		switch params.Mode {
 		case "shell":
-			mode, app = "", ""
+			app = ""
 		case "app":
 			if !isSafeAppID(app) {
 				return nil, fmt.Errorf("invalid app id %q", app)
@@ -330,11 +310,11 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 				return nil, fmt.Errorf("unknown app %q", app)
 			}
 		default:
-			return nil, fmt.Errorf("invalid mode %q", mode)
+			return nil, fmt.Errorf("invalid mode %q", params.Mode)
 		}
 
 		session, err := sessions.Create(func(tty pty.Pty, id string) (*pty.Cmd, error) {
-			return buildPtyCommand(tty, id, mode, app, params.Args, params.Cwd)
+			return buildPtyCommand(tty, id, app)
 		})
 		if err != nil {
 			return nil, err
@@ -405,11 +385,6 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 		if err := session.Pty.Resize(requestParams.Cols, requestParams.Rows); err != nil {
 			return fmt.Errorf("failed to set size for tty: %w", err)
 		}
-		session.mu.Lock()
-		session.cols = requestParams.Cols
-		session.rows = requestParams.Rows
-		session.mu.Unlock()
-
 		return nil
 	})
 
@@ -465,7 +440,7 @@ func xtermConfig() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	theme, err := themeFs.ReadFile(path.Join("themes", cfg.Theme+".json"))
+	theme, err := themeFs.ReadFile(themeFile(cfg.Theme))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read theme file: %w", err)
 	}
@@ -550,14 +525,16 @@ func browserSessionName(ttyID string) string {
 	return "at-" + ttyID
 }
 
-func buildPtyCommand(tty pty.Pty, id, mode, app string, args []string, cwd string) (*pty.Cmd, error) {
+// buildPtyCommand returns the command for a new terminal. An empty app runs the
+// configured shell.
+func buildPtyCommand(tty pty.Pty, id, app string) (*pty.Cmd, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
 	}
 
 	var cmd *pty.Cmd
-	if mode == "app" && app != "" {
+	if app != "" {
 		entrypoint := filepath.Join(appDir, app)
 		stat, err := os.Stat(entrypoint)
 
@@ -599,7 +576,7 @@ func buildPtyCommand(tty pty.Pty, id, mode, app string, args []string, cwd strin
 			return nil, fmt.Errorf("failed to refresh app launcher: %w", err)
 		}
 
-		cmd = tty.Command(entrypoint, args...)
+		cmd = tty.Command(entrypoint)
 	} else {
 		cmd = tty.Command(cfg.Command, cfg.Args...)
 	}
@@ -618,14 +595,10 @@ func buildPtyCommand(tty pty.Pty, id, mode, app string, args []string, cwd strin
 		"AGENT_BROWSER_SESSION": browserSessionName(id),
 	})
 
-	if cwd == "" {
-		dir, err := ensureWorkspace()
-		if err != nil {
-			return nil, err
-		}
-		cwd = dir
+	cmd.Dir, err = ensureWorkspace()
+	if err != nil {
+		return nil, err
 	}
-	cmd.Dir = cwd
 
 	// Do not heal/close --all here: that nukes sibling PTY browser sessions.
 	// Gate heals on the first browser command when the CDP fingerprint changes.

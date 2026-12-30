@@ -47,6 +47,22 @@ func TestXtermConfigUsesChosenTheme(t *testing.T) {
 	}
 }
 
+func TestLoadConfigReplacesUnknownTheme(t *testing.T) {
+	withTempAgentDirs(t)
+	writeTestFile(t, configPath(), `{"theme":"Removed Theme"}`)
+
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Theme != defaultTheme {
+		t.Fatalf("got theme %q, want %q", cfg.Theme, defaultTheme)
+	}
+	if _, err := xtermConfig(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUpdateConfigKeepsOtherSettings(t *testing.T) {
 	withTempAgentDirs(t)
 	writeTestFile(t, configPath(), `{"custom":true,"env":{"OLD":"1"},"xterm":{"fontSize":13,"scrollback":9999}}`)

@@ -1,13 +1,7 @@
 # macos
 .DS_Store
 
-# oranda
-/public/
-
-/agent-terminal.json
-/dist/
-/completions/
-/bin/
+# go build output
 /agent-terminal
 
 # extension

@@ -49,39 +49,7 @@ export default defineBackground(() => {
       }
     });
 
-    let { browserId } = await browser.storage.local.get<{ browserId?: string }>("browserId");
-    if (!browserId) {
-      browserId = generateSecureId(12);
-      await browser.storage.local.set({ browserId });
-    }
-
-    await initialize(_nativePort, browserId);
-
     return _nativePort;
-  }
-
-  function initialize(port: Browser.runtime.Port, browserId: string) {
-    return new Promise((resolve) => {
-      const requestId = crypto.randomUUID();
-
-      port.onMessage.addListener((message) => {
-        if (!isJsonRpcResponse(message) || message.id !== requestId) {
-          return;
-        }
-
-        return resolve(message);
-      });
-
-      port.postMessage({
-        jsonrpc: "2.0",
-        method: "initialize",
-        id: requestId,
-        params: {
-          browserId,
-          version: browser.runtime.getManifest().version,
-        }
-      })
-    })
   }
 
   browser.runtime.onInstalled.addListener(async () => {
@@ -169,7 +137,7 @@ export default defineBackground(() => {
       if (!nativePort) {
         return sendResponse({
           jsonrpc: "2.0",
-          id: msg.id || generateSecureId(12),
+          id: msg.id || crypto.randomUUID(),
           error: {
             code: -32001,
             message: "Native host is not connected",
@@ -224,12 +192,5 @@ export default defineBackground(() => {
     }
 
     return true;
-  }
-
-  function generateSecureId(length = 12) {
-    const charset = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-    const array = new Uint8Array(length);
-    crypto.getRandomValues(array);
-    return Array.from(array, (byte) => charset[byte % charset.length]).join('');
   }
 });

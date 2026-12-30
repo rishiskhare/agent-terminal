@@ -30,7 +30,7 @@ body.at-options {
     padding: 24px;
 }
 
-/* Side-panel tab strip (hidden on terminal.html / popup) */
+/* Side-panel tab strip */
 .at-tabs {
     --at-launcher-width: 52px;
     flex: 0 0 auto;

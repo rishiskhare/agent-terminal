@@ -15,13 +15,6 @@ import (
 //go:embed all:embed
 var embedFs embed.FS
 
-type BrowserType string
-
-var (
-	BrowserTypeChromium BrowserType = "chromium"
-	BrowserTypeGecko    BrowserType = "gecko"
-)
-
 // findExecPath reconstructs the executable path without using os.Executable()
 func findExecPath(entry string) (string, error) {
 	if filepath.IsAbs(entry) {
@@ -125,7 +118,6 @@ func InstallNativeMessagingHost() error {
 
 		if err := manifestTemplate.Execute(mf, map[string]interface{}{
 			"Path":            hostPath,
-			"Browser":         browser.Type,
 			"ExtensionOrigin": extensionOrigin,
 		}); err != nil {
 			mf.Close()
@@ -139,7 +131,6 @@ func InstallNativeMessagingHost() error {
 
 type Browser struct {
 	ManifestDir string
-	Type        BrowserType
 }
 
 func GetBrowsers() ([]Browser, error) {
@@ -147,28 +138,22 @@ func GetBrowsers() ([]Browser, error) {
 	case "darwin":
 		supportDir := filepath.Join(os.Getenv("HOME"), "Library", "Application Support")
 		return []Browser{
-			{filepath.Join(supportDir, "Google", "Chrome", "NativeMessagingHosts"), BrowserTypeChromium},
-			{filepath.Join(supportDir, "Chromium", "NativeMessagingHosts"), BrowserTypeChromium},
-			{filepath.Join(supportDir, "BraveSoftware", "Brave-Browser", "NativeMessagingHosts"), BrowserTypeChromium},
-			{filepath.Join(supportDir, "Vivaldi", "NativeMessagingHosts"), BrowserTypeChromium},
-			{filepath.Join(supportDir, "net.imput.helium", "NativeMessagingHosts"), BrowserTypeChromium},
-			{filepath.Join(supportDir, "Microsoft", "Edge", "NativeMessagingHosts"), BrowserTypeChromium},
-			{filepath.Join(supportDir, "Mozilla", "NativeMessagingHosts"), BrowserTypeGecko},
-			{filepath.Join(supportDir, "zen", "NativeMessagingHosts"), BrowserTypeGecko},
+			{filepath.Join(supportDir, "Google", "Chrome", "NativeMessagingHosts")},
+			{filepath.Join(supportDir, "Chromium", "NativeMessagingHosts")},
+			{filepath.Join(supportDir, "BraveSoftware", "Brave-Browser", "NativeMessagingHosts")},
+			{filepath.Join(supportDir, "Vivaldi", "NativeMessagingHosts")},
+			{filepath.Join(supportDir, "net.imput.helium", "NativeMessagingHosts")},
+			{filepath.Join(supportDir, "Microsoft", "Edge", "NativeMessagingHosts")},
 		}, nil
 	case "linux":
-		homeDir := os.Getenv("HOME")
-		linuxConfigDir := filepath.Join(homeDir, ".config")
-		mozillaConfigDir := filepath.Join(homeDir, ".mozilla")
+		linuxConfigDir := filepath.Join(os.Getenv("HOME"), ".config")
 		return []Browser{
-			{filepath.Join(linuxConfigDir, "google-chrome", "native-messaging-hosts"), BrowserTypeChromium},
-			{filepath.Join(linuxConfigDir, "chromium", "native-messaging-hosts"), BrowserTypeChromium},
-			{filepath.Join(linuxConfigDir, "microsoft-edge", "native-messaging-hosts"), BrowserTypeChromium},
-			{filepath.Join(linuxConfigDir, "brave", "native-messaging-hosts"), BrowserTypeChromium},
-			{filepath.Join(linuxConfigDir, "vivaldi", "native-messaging-hosts"), BrowserTypeChromium},
-			{filepath.Join(linuxConfigDir, "helium", "native-messaging-hosts"), BrowserTypeChromium},
-			{filepath.Join(mozillaConfigDir, "native-messaging-hosts"), BrowserTypeGecko},
-			{filepath.Join(linuxConfigDir, "zen", "native-messaging-hosts"), BrowserTypeGecko},
+			{filepath.Join(linuxConfigDir, "google-chrome", "native-messaging-hosts")},
+			{filepath.Join(linuxConfigDir, "chromium", "native-messaging-hosts")},
+			{filepath.Join(linuxConfigDir, "microsoft-edge", "native-messaging-hosts")},
+			{filepath.Join(linuxConfigDir, "brave", "native-messaging-hosts")},
+			{filepath.Join(linuxConfigDir, "vivaldi", "native-messaging-hosts")},
+			{filepath.Join(linuxConfigDir, "helium", "native-messaging-hosts")},
 		}, nil
 	}
 

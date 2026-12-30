@@ -70,10 +70,3 @@ func (r *Ring) Bytes() []byte {
 	copy(out[n:], r.buf[:r.pos])
 	return out
 }
-
-// Len returns the number of bytes currently stored.
-func (r *Ring) Len() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.len
-}

@@ -24,9 +24,6 @@ func TestRingOverwrite(t *testing.T) {
 	if string(got) != "cdef" {
 		t.Fatalf("got %q, want %q", got, "cdef")
 	}
-	if r.Len() != 4 {
-		t.Fatalf("len=%d, want 4", r.Len())
-	}
 }
 
 func TestRingExactCapacity(t *testing.T) {
