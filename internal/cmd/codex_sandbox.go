@@ -22,15 +22,6 @@ func codexRealSidecarPath() string {
 	return filepath.Join(shimDir, "codex.real")
 }
 
-// codexSandboxNetworkEnabled reports whether Agent Terminal should wrap Codex
-// with -c sandbox_workspace_write.network_access=true. Default true when unset.
-func codexSandboxNetworkEnabled() bool {
-	if !k.Exists("codexSandboxNetwork") {
-		return true
-	}
-	return k.Bool("codexSandboxNetwork")
-}
-
 func foundAgent(found []string, name string) bool {
 	for _, a := range found {
 		if a == name {
@@ -126,7 +117,11 @@ func applyCodexSandboxDefaults(foundAgents []string) error {
 		return writeAgentApp("codex")
 	}
 
-	if !codexSandboxNetworkEnabled() {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if !cfg.CodexSandboxNetwork {
 		if err := removeCodexShim(); err != nil {
 			return err
 		}
@@ -177,7 +172,7 @@ func codexConfigUsesPermissionsSystem(configPath string) bool {
 	return false
 }
 
-func checkCodexSandboxNetwork(foundAgents []string) DoctorCheck {
+func checkCodexSandboxNetwork(foundAgents []string, networkEnabled bool) DoctorCheck {
 	c := DoctorCheck{
 		ID:    "codex.sandboxNetwork",
 		Label: "Codex sandbox network",
@@ -192,7 +187,7 @@ func checkCodexSandboxNetwork(foundAgents []string) DoctorCheck {
 		c.Detail = "Codex network shim is not installed on Windows; apps/codex launcher is still written"
 		return c
 	}
-	if !codexSandboxNetworkEnabled() {
+	if !networkEnabled {
 		c.Status = "warn"
 		c.Detail = "Disabled via codexSandboxNetwork=false — live Chrome attach in Codex will fail"
 		c.FixHint = "Set \"codexSandboxNetwork\": true (or remove the key), run doctor --fix, then close Codex and open a new tab from the launcher"

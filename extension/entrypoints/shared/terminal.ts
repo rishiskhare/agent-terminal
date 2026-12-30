@@ -84,9 +84,7 @@ async function main() {
         jsonrpc: "2.0",
         id: crypto.randomUUID(),
         method: "xterm.getConfig",
-        params: {
-            variant: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-        },
+        params: undefined,
     });
 
     if ("error" in xtermResp) {
@@ -449,20 +447,6 @@ async function main() {
         }
         terminal.focus();
     };
-
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", async (event) => {
-        const variant = event.matches ? "dark" : "light";
-        const resp = await browser.runtime.sendMessage<RequestGetXtermConfig, ResponseGetXtermConfig>({
-            jsonrpc: "2.0",
-            id: crypto.randomUUID(),
-            method: "xterm.getConfig",
-            params: { variant },
-        });
-        if ("error" in resp) {
-            return;
-        }
-        terminal.options.theme = resp.result.theme;
-    });
 
     refreshStrip();
     const gen = ++switchGen;

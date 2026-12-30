@@ -26,9 +26,7 @@ export type RequestDestroyTTY = JSONRPCRequestBase<"tty.destroy", {
     id: string;
 }>
 
-export type RequestGetXtermConfig = JSONRPCRequestBase<"xterm.getConfig", {
-    variant?: "light" | "dark";
-}>;
+export type RequestGetXtermConfig = JSONRPCRequestBase<"xterm.getConfig", undefined>;
 
 export type RequestConfigGet = JSONRPCRequestBase<"config.get", undefined>;
 

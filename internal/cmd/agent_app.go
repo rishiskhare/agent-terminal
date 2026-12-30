@@ -11,16 +11,6 @@ import (
 
 const agentAppMarker = "# agent-terminal-app:2"
 
-// configuredShell returns the shell used for mode:shell and post-agent exec.
-func configuredShell() (command string, args []string) {
-	command = k.String("command")
-	if command == "" {
-		command = getDefaultShell()
-	}
-	args = k.Strings("args")
-	return command, args
-}
-
 // renderAgentAppScript builds a launcher that runs the agent, then execs the
 // configured shell. Ignoring INT keeps Ctrl-C from killing the wrapper before exec.
 func renderAgentAppScript(agentPath, shell string, shellArgs []string) string {
@@ -58,11 +48,14 @@ func writeAgentAppTo(name, execPath string) error {
 	if execPath == "" {
 		return fmt.Errorf("writeAgentAppTo %q: empty path", name)
 	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(appDir, 0755); err != nil {
 		return err
 	}
-	shell, args := configuredShell()
-	script := renderAgentAppScript(execPath, shell, args)
+	script := renderAgentAppScript(execPath, cfg.Command, cfg.Args)
 	target := filepath.Join(appDir, name)
 	return os.WriteFile(target, []byte(script), 0755)
 }
@@ -80,9 +73,13 @@ func ensureAgentAppScript(entrypoint, appID string) error {
 
 	// Minimal Codex heal: doctor owns retarget on --fix; this covers upgrades
 	// where apps/codex still points at Homebrew instead of the shim.
-	if appID == "codex" && runtime.GOOS != "windows" && codexSandboxNetworkEnabled() {
+	if appID == "codex" && runtime.GOOS != "windows" {
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
 		shim := codexShimPath()
-		if _, err := os.Stat(shim); err == nil && extractQuotedCommand(script) != shim {
+		if _, err := os.Stat(shim); err == nil && cfg.CodexSandboxNetwork && extractQuotedCommand(script) != shim {
 			return writeAgentAppTo("codex", shim)
 		}
 	}

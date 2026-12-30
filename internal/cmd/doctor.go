@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,12 +22,12 @@ type DoctorCheck struct {
 }
 
 type DoctorStatus struct {
-	Ok      bool           `json:"ok"`
-	Level   string         `json:"level"` // ok | warn | error
-	Checks  []DoctorCheck  `json:"checks"`
-	Config  map[string]any `json:"config,omitempty"`
-	Agents  []string       `json:"agents"`
-	Message string         `json:"message"`
+	Ok      bool          `json:"ok"`
+	Level   string        `json:"level"` // ok | warn | error
+	Checks  []DoctorCheck `json:"checks"`
+	Config  config        `json:"config"`
+	Agents  []string      `json:"agents"`
+	Message string        `json:"message"`
 }
 
 func NewCmdDoctor() *cobra.Command {
@@ -74,6 +75,11 @@ func NewCmdDoctor() *cobra.Command {
 }
 
 func runDoctor(fix bool) (*DoctorStatus, error) {
+	// Stop before changing anything if the user's config cannot be read.
+	if _, err := loadConfig(); err != nil {
+		return nil, err
+	}
+
 	status := &DoctorStatus{
 		Checks: []DoctorCheck{},
 		Agents: []string{},
@@ -200,7 +206,12 @@ func runDoctor(fix bool) (*DoctorStatus, error) {
 		status.Checks = append(status.Checks, checkWorkspace()...)
 	}
 
-	status.Checks = append(status.Checks, checkCodexSandboxNetwork(foundAgents))
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	status.Config = cfg
+	status.Checks = append(status.Checks, checkCodexSandboxNetwork(foundAgents, cfg.CodexSandboxNetwork))
 
 	// Probe after session reset on --fix so a stale daemon does not false-fail attach.
 	chromeCheck := checkChromeRemoteDebugging()
@@ -214,9 +225,6 @@ func runDoctor(fix bool) (*DoctorStatus, error) {
 			Detail: "TCC may name the host binary (agent-terminal) when the agent touches iCloud or other apps — click Allow",
 		})
 	}
-
-	cfg, _ := readConfigMap()
-	status.Config = cfg
 
 	hasError, hasWarn := false, false
 	for _, c := range status.Checks {
@@ -340,37 +348,15 @@ func applyDoctorDefaults(foundAgents []string, realAgentBrowser string) error {
 		return err
 	}
 
-	updates := map[string]interface{}{}
-
-	current, err := readConfigMap()
+	cfg, err := loadConfig()
 	if err != nil {
-		current = map[string]interface{}{}
+		return err
 	}
-
-	if _, ok := current["command"]; !ok {
-		updates["command"] = getDefaultShell()
+	updates := map[string]any{
+		"command": cfg.Command,
+		"theme":   cfg.Theme,
+		"xterm":   cfg.Xterm,
 	}
-	if _, ok := current["theme"]; !ok {
-		updates["theme"] = "Tomorrow Night"
-	}
-	if _, ok := current["themeDark"]; !ok {
-		updates["themeDark"] = "Tomorrow Night"
-	}
-
-	xterm, _ := current["xterm"].(map[string]interface{})
-	if xterm == nil {
-		xterm = map[string]interface{}{}
-	}
-	if _, ok := xterm["fontSize"]; !ok {
-		xterm["fontSize"] = 13.0
-		updates["xterm"] = xterm
-	}
-
-	env, _ := current["env"].(map[string]interface{})
-	if env == nil {
-		env = map[string]interface{}{}
-	}
-	envChanged := false
 
 	hasAgentBrowser := realAgentBrowser != ""
 	for _, a := range foundAgents {
@@ -385,14 +371,12 @@ func applyDoctorDefaults(foundAgents []string, realAgentBrowser string) error {
 			return err
 		}
 
+		env := map[string]string{}
+		maps.Copy(env, cfg.Env)
 		env["AGENT_BROWSER_AUTO_CONNECT"] = "1"
 		// Always rebuild PATH from the process environment so repeated doctor
 		// runs do not stack duplicate entries from a previous config PATH.
 		env["PATH"] = prependPath(os.Getenv("PATH"), shimDir)
-		envChanged = true
-	}
-
-	if envChanged {
 		updates["env"] = env
 	}
 
@@ -411,10 +395,7 @@ func applyDoctorDefaults(foundAgents []string, realAgentBrowser string) error {
 		}
 	}
 
-	if len(updates) == 0 {
-		return nil
-	}
-	return writeConfigMap(updates)
+	return updateConfig(updates)
 }
 
 func writeAgentBrowserShim(realBinary string) error {

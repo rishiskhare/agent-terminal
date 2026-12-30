@@ -11,9 +11,11 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -412,45 +414,11 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 	})
 
 	messagingHost.HandleRequest("xterm.getConfig", func(input []byte) (any, error) {
-		var params struct {
-			Variant string `json:"variant"`
-		}
-
-		if err := json.Unmarshal(input, &params); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal xterm config params: %w", err)
-		}
-
-		var theme string
-		if darkTheme := k.String("themeDark"); params.Variant == "dark" && darkTheme != "" {
-			theme = darkTheme
-		} else {
-			theme = k.String("theme")
-		}
-
-		themeBytes, err := themeFs.ReadFile(filepath.Join("themes", theme+".json"))
-		if err != nil {
-			return nil, fmt.Errorf("failed to read theme file: %w", err)
-		}
-
-		xtermConfig := map[string]interface{}{
-			"cursorBlink":                   true,
-			"allowProposedApi":              true,
-			"macOptionIsMeta":               true,
-			"macOptionClickForcesSelection": true,
-			"fontSize":                      13,
-			"fontFamily":                    "Consolas,Liberation Mono,Menlo,Courier,monospace",
-			"theme":                         json.RawMessage(themeBytes),
-		}
-
-		if err := k.Unmarshal("xterm", &xtermConfig); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal xterm config: %w", err)
-		}
-
-		return xtermConfig, nil
+		return xtermConfig()
 	})
 
 	messagingHost.HandleRequest("config.get", func(input []byte) (any, error) {
-		cfg, err := readConfigMap()
+		cfg, err := loadConfig()
 		if err != nil {
 			return nil, err
 		}
@@ -474,10 +442,10 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 		if params.Config == nil {
 			return nil, fmt.Errorf("config is required")
 		}
-		if err := writeConfigMap(params.Config); err != nil {
+		if err := updateConfig(params.Config); err != nil {
 			return nil, err
 		}
-		cfg, err := readConfigMap()
+		cfg, err := loadConfig()
 		if err != nil {
 			return nil, err
 		}
@@ -489,6 +457,28 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 	})
 
 	return messagingHost
+}
+
+// xtermConfig returns the xterm.js options for a new terminal.
+func xtermConfig() (map[string]any, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+	theme, err := themeFs.ReadFile(path.Join("themes", cfg.Theme+".json"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read theme file: %w", err)
+	}
+	options := map[string]any{
+		"cursorBlink":                   true,
+		"allowProposedApi":              true,
+		"macOptionIsMeta":               true,
+		"macOptionClickForcesSelection": true,
+		"fontFamily":                    "Consolas,Liberation Mono,Menlo,Courier,monospace",
+		"theme":                         json.RawMessage(theme),
+	}
+	maps.Copy(options, cfg.Xterm)
+	return options, nil
 }
 
 func listThemeNames() ([]string, error) {
@@ -561,6 +551,11 @@ func browserSessionName(ttyID string) string {
 }
 
 func buildPtyCommand(tty pty.Pty, id, mode, app string, args []string, cwd string) (*pty.Cmd, error) {
+	cfg, err := loadConfig()
+	if err != nil {
+		return nil, err
+	}
+
 	var cmd *pty.Cmd
 	if mode == "app" && app != "" {
 		entrypoint := filepath.Join(appDir, app)
@@ -606,22 +601,20 @@ func buildPtyCommand(tty pty.Pty, id, mode, app string, args []string, cwd strin
 
 		cmd = tty.Command(entrypoint, args...)
 	} else {
-		cmd = tty.Command(k.String("command"), k.Strings("args")...)
+		cmd = tty.Command(cfg.Command, cfg.Args...)
 	}
 
-	ptyEnv := k.StringMap("env")
 	// Always keep the agent-browser shim first. Interactive shells often rewrite
 	// PATH from rc files and would otherwise hit a non-gated agent-browser
 	// (Auto-launch / Chrome-for-Testing) instead of browser-gate.
-	pathForPty := prependPath(firstNonEmpty(ptyEnv["PATH"], os.Getenv("PATH")), shimDir)
-	ptyEnv = copyStringMap(ptyEnv)
-	ptyEnv["PATH"] = pathForPty
+	pathForPty := prependPath(firstNonEmpty(cfg.Env["PATH"], os.Getenv("PATH")), shimDir)
 	// AGENT_BROWSER_SESSION is forced last so config env cannot override isolation.
 	cmd.Env = mergePtyEnv(os.Environ(), map[string]string{
 		"TERM":                   "xterm-256color",
 		"TERM_PROGRAM":           "agent-terminal",
 		"AGENT_TERMINAL_BROWSER": filepath.Join(shimDir, "agent-browser"),
-	}, ptyEnv, map[string]string{
+	}, cfg.Env, map[string]string{
+		"PATH":                  pathForPty,
 		"AGENT_BROWSER_SESSION": browserSessionName(id),
 	})
 
@@ -647,14 +640,6 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func copyStringMap(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
 }
 
 // mergePtyEnv builds the PTY environment. Later maps win; keys replace any
