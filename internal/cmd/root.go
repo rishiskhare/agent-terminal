@@ -31,7 +31,6 @@ var dataDir = filepath.Join(os.Getenv("HOME"), ".local", "share", "agent-termina
 var appDir = filepath.Join(configDir, "apps")
 var shimDir = filepath.Join(dataDir, "bin")
 
-const nativeHostID = "com.agentterminal.native"
 const nativeHostManifest = "com.agentterminal.native.json"
 
 // extensionOrigin identifies the Chrome extension. Its ID is derived from the
@@ -101,7 +100,7 @@ func loadConfig() error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	f.Watch(func(event interface{}, err error) {
+	err := f.Watch(func(event interface{}, err error) {
 		if err != nil {
 			log.Printf("watch error: %v", err)
 			return
@@ -111,6 +110,10 @@ func loadConfig() error {
 		_ = k.Load(confmapProvider, nil)
 		_ = k.Load(f, jsonparser.Parser())
 	})
+	if err != nil {
+		// Live reload is optional. The config itself is already loaded.
+		log.Printf("cannot watch config file: %v", err)
+	}
 
 	return nil
 }

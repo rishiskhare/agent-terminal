@@ -22,7 +22,7 @@ func configuredShell() (command string, args []string) {
 }
 
 // renderAgentAppScript builds a launcher that runs the agent, then execs the
-// configured shell. trap '' INT keeps Ctrl-C from killing the wrapper before exec.
+// configured shell. Ignoring INT keeps Ctrl-C from killing the wrapper before exec.
 func renderAgentAppScript(agentPath, shell string, shellArgs []string) string {
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")

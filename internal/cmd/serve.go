@@ -274,7 +274,9 @@ func NewCmdServe() *cobra.Command {
 
 			err = <-done
 			logger.Info("Shutting down server")
-			server.Shutdown(context.Background())
+			if shutdownErr := server.Shutdown(context.Background()); shutdownErr != nil {
+				logger.Error("HTTP server shutdown failed", "error", shutdownErr)
+			}
 			return err
 		},
 	}

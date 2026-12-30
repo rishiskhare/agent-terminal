@@ -26,7 +26,8 @@ func TestConcurrentRepliesStayIntact(t *testing.T) {
 	host.HandleRequest("echo", func(params []byte) (any, error) {
 		return json.RawMessage(params), nil
 	})
-	go host.Listen()
+	listenErr := make(chan error, 1)
+	go func() { listenErr <- host.Listen() }()
 
 	seen := map[string]bool{}
 	for range requests {
@@ -49,6 +50,9 @@ func TestConcurrentRepliesStayIntact(t *testing.T) {
 			t.Fatalf("reply %s: got %s, want %s", reply.ID, reply.Result, want)
 		}
 		seen[reply.ID] = true
+	}
+	if err := <-listenErr; err != nil {
+		t.Fatal(err)
 	}
 	if len(seen) != requests {
 		t.Fatalf("got %d distinct replies, want %d", len(seen), requests)

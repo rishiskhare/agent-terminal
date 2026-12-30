@@ -87,7 +87,7 @@ func parseDevToolsActivePort(content string) (*CDPEndpoint, error) {
 
 func readDevToolsActivePortFile(path string) (*CDPEndpoint, error) {
 	if path == "" {
-		return nil, fmt.Errorf("Chrome user data directory unknown on this OS")
+		return nil, fmt.Errorf("no known Chrome user data directory on this OS")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -105,7 +105,6 @@ func discoverLiveChrome() (*CDPEndpoint, error) {
 	primary := chromeUserDataDir()
 
 	var ephemeralHits []string
-	var lastErr error
 
 	// 1) Primary install path first (Profile "Main" / last_used lives here).
 	if primary != "" {
@@ -113,11 +112,6 @@ func discoverLiveChrome() (*CDPEndpoint, error) {
 		if err == nil && endpointTCPReachable(ep, cdpTCPTimeout) == nil {
 			ep.UserDataDir = primary
 			return ep, nil
-		}
-		if err != nil {
-			lastErr = err
-		} else {
-			lastErr = fmt.Errorf("primary Chrome CDP port not reachable")
 		}
 	}
 
@@ -131,12 +125,7 @@ func discoverLiveChrome() (*CDPEndpoint, error) {
 			continue
 		}
 		ep, err := readDevToolsActivePortFile(filepath.Join(dir, "DevToolsActivePort"))
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if err := endpointTCPReachable(ep, cdpTCPTimeout); err != nil {
-			lastErr = err
+		if err != nil || endpointTCPReachable(ep, cdpTCPTimeout) != nil {
 			continue
 		}
 		ep.UserDataDir = dir
@@ -145,19 +134,15 @@ func discoverLiveChrome() (*CDPEndpoint, error) {
 
 	// 3) Port fallback: toggle on, DevToolsActivePort missing, but Chrome is
 	// listening (ws://127.0.0.1:<port>/devtools/browser works on M144+).
-	if ep, err := discoverLiveChromeViaDebugPorts(); err == nil {
+	ep, err := discoverLiveChromeViaDebugPorts()
+	if err == nil {
 		return ep, nil
-	} else {
-		lastErr = err
 	}
 
 	if len(ephemeralHits) > 0 {
 		return nil, fmt.Errorf("only ephemeral Chrome found (e.g. Claude scratchpad under /tmp) — quit it and use your primary Chrome; saw: %s", ephemeralHits[0])
 	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return nil, fmt.Errorf("DevToolsActivePort not found for Google Chrome")
+	return nil, err
 }
 
 var commonChromeDebugPorts = []int{9222, 9229}
@@ -167,7 +152,7 @@ var commonChromeDebugPorts = []int{9222, 9229}
 func discoverLiveChromeViaDebugPorts() (*CDPEndpoint, error) {
 	enabled, err := chromeRemoteDebuggingEnabled()
 	if err != nil || !enabled {
-		return nil, fmt.Errorf("Chrome remote debugging toggle is off")
+		return nil, fmt.Errorf("remote debugging toggle is off in Chrome")
 	}
 	for _, port := range commonChromeDebugPorts {
 		hostPort := fmt.Sprintf("127.0.0.1:%d", port)
@@ -347,7 +332,7 @@ func tcpReachable(hostPort string, timeout time.Duration) error {
 	}
 	conn, err := net.DialTimeout("tcp", hostPort, timeout)
 	if err != nil {
-		return fmt.Errorf("Chrome CDP port not reachable: %w", err)
+		return fmt.Errorf("cannot reach Chrome's CDP port: %w", err)
 	}
 	_ = conn.Close()
 	return nil
