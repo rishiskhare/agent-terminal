@@ -124,8 +124,9 @@ func InstallNativeMessagingHost() error {
 		}
 
 		if err := manifestTemplate.Execute(mf, map[string]interface{}{
-			"Path":    hostPath,
-			"Browser": browser.Type,
+			"Path":            hostPath,
+			"Browser":         browser.Type,
+			"ExtensionOrigin": extensionOrigin,
 		}); err != nil {
 			mf.Close()
 			return fmt.Errorf("failed to execute manifest template: %w", err)

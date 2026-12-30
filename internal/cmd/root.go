@@ -34,6 +34,10 @@ var shimDir = filepath.Join(dataDir, "bin")
 const nativeHostID = "com.agentterminal.native"
 const nativeHostManifest = "com.agentterminal.native.json"
 
+// extensionOrigin identifies the Chrome extension. Its ID is derived from the
+// manifest key in extension/wxt.config.ts.
+const extensionOrigin = "chrome-extension://eakooboihfgnikdhdldcmoiafgioeglm"
+
 func NewCmdRoot(version string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "agent-terminal",

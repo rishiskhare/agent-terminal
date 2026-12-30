@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
+	"sync"
 )
 
 type RequestHandlerFunc = func(params []byte) (result any, err error)
@@ -14,6 +14,9 @@ type NotificationHandlerFunc = func(params []byte) error
 
 type Host struct {
 	logger               *slog.Logger
+	in                   io.Reader
+	out                  io.Writer
+	outMu                sync.Mutex // keeps concurrent replies from interleaving
 	requestsHandler      map[string]RequestHandlerFunc
 	notificationsHandler map[string]NotificationHandlerFunc
 }
@@ -26,9 +29,12 @@ func (h *Host) HandleNotification(method string, handler NotificationHandlerFunc
 	h.notificationsHandler[method] = handler
 }
 
-func NewHost(logger *slog.Logger) *Host {
+// NewHost returns a host that reads requests from in and writes replies to out.
+func NewHost(logger *slog.Logger, in io.Reader, out io.Writer) *Host {
 	return &Host{
 		logger:               logger,
+		in:                   in,
+		out:                  out,
 		requestsHandler:      make(map[string]RequestHandlerFunc),
 		notificationsHandler: make(map[string]NotificationHandlerFunc),
 	}
@@ -37,7 +43,7 @@ func NewHost(logger *slog.Logger) *Host {
 func (h *Host) Listen() error {
 	for {
 		lengthBytes := make([]byte, 4)
-		if _, err := io.ReadFull(os.Stdin, lengthBytes); err != nil {
+		if _, err := io.ReadFull(h.in, lengthBytes); err != nil {
 			if err == io.EOF {
 				h.logger.Info("EOF reached, stopping listener")
 				return nil
@@ -50,7 +56,7 @@ func (h *Host) Listen() error {
 		length := binary.LittleEndian.Uint32(lengthBytes)
 
 		msgBytes := make([]byte, length)
-		if _, err := io.ReadFull(os.Stdin, msgBytes); err != nil {
+		if _, err := io.ReadFull(h.in, msgBytes); err != nil {
 			h.logger.Error("failed to read message", "error", err)
 			continue
 		}
@@ -101,11 +107,13 @@ func (h *Host) Listen() error {
 				continue
 			}
 
-			writeMessage(JSONRPCResponse{
+			if err := h.writeMessage(JSONRPCResponse{
 				JSONRPC: "2.0",
 				ID:      request.ID,
 				Error:   errorBytes,
-			})
+			}); err != nil {
+				h.logger.Error("failed to write response", "error", err)
+			}
 			continue
 		}
 
@@ -122,11 +130,13 @@ func (h *Host) Listen() error {
 					return
 				}
 
-				writeMessage(JSONRPCResponse{
+				if err := h.writeMessage(JSONRPCResponse{
 					JSONRPC: "2.0",
 					ID:      request.ID,
 					Error:   errorBytes,
-				})
+				}); err != nil {
+					h.logger.Error("failed to write response", "error", err)
+				}
 				return
 			}
 
@@ -143,7 +153,7 @@ func (h *Host) Listen() error {
 				Error:   nil,
 			}
 
-			if err := writeMessage(response); err != nil {
+			if err := h.writeMessage(response); err != nil {
 				h.logger.Error("failed to write response", "error", err)
 				return
 			}
@@ -151,19 +161,18 @@ func (h *Host) Listen() error {
 	}
 }
 
-func writeMessage(data interface{}) error {
+// writeMessage writes a 4-byte length header and the message as one frame.
+func (h *Host) writeMessage(data any) error {
 	msg, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
-	length := uint32(len(msg))
+	frame := make([]byte, 0, 4+len(msg))
+	frame = binary.LittleEndian.AppendUint32(frame, uint32(len(msg)))
+	frame = append(frame, msg...)
 
-	// Write the 4-byte length header
-	if err := binary.Write(os.Stdout, binary.LittleEndian, length); err != nil {
-		return err
-	}
-
-	// Write the message
-	_, err = os.Stdout.Write(msg)
+	h.outMu.Lock()
+	defer h.outMu.Unlock()
+	_, err = h.out.Write(frame)
 	return err
 }

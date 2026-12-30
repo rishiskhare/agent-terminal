@@ -236,10 +236,11 @@ func NewCmdServe() *cobra.Command {
 			defer logFile.Close()
 			logger := slog.New(slog.NewTextHandler(logFile, &slog.HandlerOptions{}))
 
-			port, err := getFreePort()
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
-				return fmt.Errorf("failed to get free port: %w", err)
+				return fmt.Errorf("failed to listen: %w", err)
 			}
+			port := listener.Addr().(*net.TCPAddr).Port
 
 			sessions := NewSessionManager(port, logger)
 			messagingHost := NewMessagingHost(logger, sessions)
@@ -249,7 +250,6 @@ func NewCmdServe() *cobra.Command {
 			logger.Info("Listening", "port", port)
 
 			server := &http.Server{
-				Addr:    fmt.Sprintf(":%d", port),
 				Handler: handler,
 			}
 
@@ -266,7 +266,7 @@ func NewCmdServe() *cobra.Command {
 			}()
 
 			go func() {
-				if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 					logger.Error("HTTP server error", "error", err)
 					done <- err
 				}
@@ -283,7 +283,7 @@ func NewCmdServe() *cobra.Command {
 }
 
 func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Host {
-	messagingHost := jsonrpc.NewHost(logger)
+	messagingHost := jsonrpc.NewHost(logger, os.Stdin, os.Stdout)
 
 	messagingHost.HandleRequest("initialize", func(input []byte) (any, error) {
 		var params struct {
@@ -788,25 +788,10 @@ func getConnectionUpgrader(
 ) websocket.Upgrader {
 	return websocket.Upgrader{
 		CheckOrigin: func(r *http.Request) bool {
-			return true
+			return r.Header.Get("Origin") == extensionOrigin
 		},
 		HandshakeTimeout: 0,
 		ReadBufferSize:   maxBufferSizeBytes,
 		WriteBufferSize:  maxBufferSizeBytes,
 	}
-}
-
-// GetFreePort asks the kernel for a free open port that is ready to use.
-func getFreePort() (int, error) {
-	addr, err := net.ResolveTCPAddr("tcp", "localhost:0")
-	if err != nil {
-		return 0, err
-	}
-
-	l, err := net.ListenTCP("tcp", addr)
-	if err != nil {
-		return 0, err
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
 }

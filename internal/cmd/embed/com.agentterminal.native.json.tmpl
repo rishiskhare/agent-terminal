@@ -5,7 +5,7 @@
     "path": "{{ .Path }}",
     {{- if eq .Browser "chromium" }}
     "allowed_origins": [
-        "chrome-extension://eakooboihfgnikdhdldcmoiafgioeglm/"
+        "{{ .ExtensionOrigin }}/"
     ]
     {{- else if eq .Browser "gecko" }}
     "allowed_extensions": [
