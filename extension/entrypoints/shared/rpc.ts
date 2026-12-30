@@ -1,10 +1,3 @@
-export type JSONRPCRequest = {
-    jsonrpc: string;
-    id?: string;
-    method: string;
-    params: Record<string, any> | any[] | undefined;
-}
-
 type JSONRPCRequestBase<M extends string, P extends Record<string, any> | undefined = undefined> = {
     jsonrpc: "2.0";
     id?: string
@@ -29,8 +22,6 @@ export type RequestAttachTTY = JSONRPCRequestBase<"tty.attach", {
     id: string;
 }>
 
-export type RequestListTTY = JSONRPCRequestBase<"tty.list", undefined>
-
 export type RequestDestroyTTY = JSONRPCRequestBase<"tty.destroy", {
     id: string;
 }>
@@ -44,8 +35,6 @@ export type RequestConfigGet = JSONRPCRequestBase<"config.get", undefined>;
 export type RequestConfigSet = JSONRPCRequestBase<"config.set", {
     config: Record<string, unknown>;
 }>;
-
-export type RequestDoctorStatus = JSONRPCRequestBase<"doctor.status", undefined>;
 
 export type RequestDoctorFix = JSONRPCRequestBase<"doctor.fix", undefined>;
 
@@ -101,10 +90,6 @@ export type ResponseCreateTTY = JSONRPCResponseBase<{
 
 export type ResponseAttachTTY = ResponseCreateTTY
 
-export type ResponseListTTY = JSONRPCResponseBase<{
-    sessions: { id: string }[];
-}>
-
 export type ResponseConfigGet = JSONRPCResponseBase<{
     config: Record<string, unknown>;
     themes: string[];
@@ -116,5 +101,4 @@ export type ResponseConfigSet = JSONRPCResponseBase<{
     config: Record<string, unknown>;
 }>
 
-export type ResponseDoctorStatus = JSONRPCResponseBase<DoctorStatusResult>
-export type ResponseDoctorFix = ResponseDoctorStatus
+export type ResponseDoctorFix = JSONRPCResponseBase<DoctorStatusResult>

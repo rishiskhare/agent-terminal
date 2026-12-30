@@ -1,9 +1,5 @@
 import { JSONRPCResponse, RequestDestroyTTY } from "~/entrypoints/shared/rpc"
-import {
-  WindowTabState,
-  legacySessionKey,
-  windowStateKey,
-} from "~/entrypoints/shared/windowTabs"
+import { WindowTabState, windowStateKey } from "~/entrypoints/shared/windowTabs"
 import { type Browser } from 'wxt/browser';
 
 export default defineBackground(() => {
@@ -135,10 +131,8 @@ export default defineBackground(() => {
 
   async function destroyWindowSession(windowId: number) {
     const wKey = windowStateKey(windowId);
-    const legacyKey = legacySessionKey(windowId);
-    const stored = await browser.storage.session.get([wKey, legacyKey]);
+    const stored = await browser.storage.session.get(wKey);
     const state = stored[wKey] as WindowTabState | undefined;
-    const legacyId = stored[legacyKey] as string | undefined;
 
     const ids = new Set<string>();
     if (state?.tabs && Array.isArray(state.tabs)) {
@@ -148,11 +142,8 @@ export default defineBackground(() => {
         }
       }
     }
-    if (typeof legacyId === "string" && legacyId) {
-      ids.add(legacyId);
-    }
 
-    await browser.storage.session.remove([wKey, legacyKey]);
+    await browser.storage.session.remove(wKey);
 
     if (ids.size === 0) {
       return;

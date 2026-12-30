@@ -17,10 +17,6 @@ export function windowStateKey(windowId: number): string {
     return `agent-terminal.window.${windowId}`;
 }
 
-export function legacySessionKey(windowId: number): string {
-    return `agent-terminal.ttySession.${windowId}`;
-}
-
 export async function resolveWindowId(): Promise<number> {
     const win = await browser.windows.getCurrent();
     if (win.id == null) {
@@ -91,18 +87,6 @@ export async function attachTTY(id: string): Promise<{ id: string; url: string }
         return null;
     }
     return resp.result;
-}
-
-/** Destroy orphan from pre-tabs single-session key, if any. */
-export async function reclaimLegacySession(windowId: number): Promise<void> {
-    const key = legacySessionKey(windowId);
-    const stored = await browser.storage.session.get<{ [key: string]: string }>(key);
-    const id = stored[key];
-    if (!id) {
-        return;
-    }
-    await browser.storage.session.remove(key);
-    await destroyTTY(id);
 }
 
 export async function ensureWindowAlive(windowId: number, ttyId: string): Promise<void> {

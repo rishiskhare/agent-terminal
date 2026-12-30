@@ -18,7 +18,6 @@ const LABELS: Record<string, string> = {
 
 export type LauncherController = {
     setLaunchEnabled: (enabled: boolean) => void;
-    refreshCatalog: () => Promise<void>;
     getCreateOpts: () => Promise<CreateTTYOpts>;
     rememberApp: (appId: string) => Promise<void>;
 };
@@ -286,15 +285,6 @@ export function mountAgentLauncher(
         setLaunchEnabled(enabled: boolean) {
             launchEnabled = enabled;
             primary.disabled = !enabled;
-        },
-        async refreshCatalog() {
-            apps = await fetchAppNames();
-            const next = resolveLastApp(await loadLastApp(), apps);
-            if (next !== lastApp) {
-                lastApp = next;
-                await saveLastApp(lastApp);
-            }
-            paintPrimary();
         },
         async getCreateOpts() {
             apps = await fetchAppNames();

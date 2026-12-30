@@ -13,6 +13,7 @@ export default defineConfig({
             "sidePanel",
             "storage"
         ],
+        action: { default_title: "Agent Terminal" },
         side_panel: {
             default_path: "sidepanel.html",
         },

@@ -4,21 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
 const (
-	cdpVerifyTimeout = 3 * time.Second
-	cdpTCPTimeout    = 500 * time.Millisecond
-	cdpRetryWait     = 1500 * time.Millisecond
+	cdpTCPTimeout = 500 * time.Millisecond
+	cdpRetryWait  = 1500 * time.Millisecond
 )
 
 // CDPEndpoint is a live Chrome DevTools Protocol browser target.
@@ -58,14 +54,6 @@ func liveChromeAttachMessage() string {
 
 func cdpEndpointCachePath() string {
 	return filepath.Join(cacheDir, "cdp-endpoint")
-}
-
-func chromeDevToolsActivePortPath() string {
-	dir := chromeUserDataDir()
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, "DevToolsActivePort")
 }
 
 // parseDevToolsActivePort parses Chrome's DevToolsActivePort file contents.
@@ -372,60 +360,6 @@ func endpointTCPReachable(ep *CDPEndpoint, timeout time.Duration) error {
 	return tcpReachable(cdpHostPort(ep.WSURL), timeout)
 }
 
-// verifyCDPEndpoint dials the browser WebSocket and sends Browser.getVersion.
-// This triggers Chrome's "Allow remote debugging?" prompt — use only from doctor,
-// never on the agent-browser hot path.
-func verifyCDPEndpoint(wsURL string, timeout time.Duration) error {
-	if timeout <= 0 {
-		timeout = cdpVerifyTimeout
-	}
-
-	if err := tcpReachable(cdpHostPort(wsURL), timeout); err != nil {
-		return err
-	}
-
-	dialer := websocket.Dialer{
-		HandshakeTimeout: timeout,
-		Proxy:            http.ProxyFromEnvironment,
-	}
-	conn, _, err := dialer.Dial(wsURL, nil)
-	if err != nil {
-		return fmt.Errorf("CDP WebSocket handshake failed (click Allow in Chrome if prompted): %w", err)
-	}
-	defer conn.Close()
-
-	deadline := time.Now().Add(timeout)
-	_ = conn.SetWriteDeadline(deadline)
-	_ = conn.SetReadDeadline(deadline)
-
-	req := map[string]any{"id": 1, "method": "Browser.getVersion"}
-	if err := conn.WriteJSON(req); err != nil {
-		return fmt.Errorf("CDP write failed: %w", err)
-	}
-
-	_, data, err := conn.ReadMessage()
-	if err != nil {
-		return fmt.Errorf("CDP read failed: %w", err)
-	}
-	var resp struct {
-		ID     int             `json:"id"`
-		Result json.RawMessage `json:"result"`
-		Error  *struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return fmt.Errorf("CDP response invalid: %w", err)
-	}
-	if resp.Error != nil {
-		return fmt.Errorf("CDP error: %s", resp.Error.Message)
-	}
-	if len(resp.Result) == 0 {
-		return fmt.Errorf("CDP Browser.getVersion returned empty result")
-	}
-	return nil
-}
-
 // softProbeLiveChrome discovers DevToolsActivePort and checks TCP only.
 // Safe for the hot path: does not open a CDP WebSocket (no Allow prompt).
 func softProbeLiveChrome() (*CDPEndpoint, error) {
@@ -451,19 +385,6 @@ func softProbeLiveChrome() (*CDPEndpoint, error) {
 		return nil, tErr
 	}
 	return ep2, nil
-}
-
-// deepProbeLiveChrome discovers and verifies via a full CDP WebSocket handshake.
-// Doctor-only: each call can trigger Chrome's Allow prompt.
-func deepProbeLiveChrome() (*CDPEndpoint, error) {
-	ep, err := softProbeLiveChrome()
-	if err != nil {
-		return nil, err
-	}
-	if err := verifyCDPEndpoint(ep.WSURL, cdpVerifyTimeout); err != nil {
-		return nil, err
-	}
-	return ep, nil
 }
 
 // chromeRemoteDebuggingEnabled reads Local State for the user toggle.

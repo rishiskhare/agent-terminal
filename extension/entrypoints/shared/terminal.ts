@@ -3,10 +3,8 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import {
-    RequestCreateTTY,
     RequestGetXtermConfig,
     RequestResizeTTY,
-    ResponseCreateTTY,
     ResponseGetXtermConfig,
 } from "./rpc";
 import { renderSetupScreen } from "./setup";
@@ -26,42 +24,10 @@ import {
     ensureWindowAlive,
     loadWindowState,
     pruneTab,
-    reclaimLegacySession,
     resolveWindowId,
     saveWindowState,
     shortTabLabel,
 } from "./windowTabs";
-
-function isSidePanelPage(): boolean {
-    const path = location.pathname;
-    return path.endsWith("sidepanel.html") || path.includes("/sidepanel");
-}
-
-function isEphemeralLaunch(): boolean {
-    return new URLSearchParams(location.search).has("app") || !isSidePanelPage();
-}
-
-async function createEphemeralTTY(): Promise<{ id: string; url: string }> {
-    const searchParams = new URLSearchParams(window.location.search);
-    if (searchParams.has("app")) {
-        const resp = await browser.runtime.sendMessage<RequestCreateTTY, ResponseCreateTTY>({
-            jsonrpc: "2.0",
-            id: crypto.randomUUID(),
-            method: "tty.create",
-            params: {
-                mode: "app",
-                app: searchParams.get("app")!,
-                args: searchParams.getAll("arg"),
-                cwd: searchParams.get("cwd") || undefined,
-            },
-        });
-        if ("error" in resp) {
-            throw new Error(resp.error.message);
-        }
-        return resp.result;
-    }
-    return createTTY({ mode: "shell" });
-}
 
 function showSetup(message: string) {
     document.body.className = "at-setup-host";
@@ -128,19 +94,6 @@ async function main() {
         return;
     }
 
-    // Ephemeral: terminal.html / popup / ?app= — no strip, no window state.
-    if (isEphemeralLaunch()) {
-        let tty: { id: string; url: string };
-        try {
-            tty = await createEphemeralTTY();
-        } catch (err) {
-            showSetup((err as Error).message);
-            return;
-        }
-        await runSingleTerminal(anchor, xtermResp.result, tty);
-        return;
-    }
-
     const strip = document.getElementById("tab-strip");
     if (!strip) {
         showSetup("Tab strip missing from side panel");
@@ -154,8 +107,6 @@ async function main() {
         showSetup((err as Error).message);
         return;
     }
-
-    await reclaimLegacySession(windowId);
 
     strip.hidden = false;
     strip.classList.add("at-tabs");
@@ -520,124 +471,6 @@ async function main() {
     } catch (err) {
         showSetup((err as Error).message);
     }
-}
-
-async function runSingleTerminal(
-    anchor: HTMLElement,
-    xtermConfig: Record<string, unknown>,
-    tty: { id: string; url: string },
-) {
-    let activeTtyId = tty.id;
-    const terminal = new Terminal(xtermConfig);
-    const fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-    terminal.loadAddon(new WebLinksAddon());
-    terminal.open(anchor);
-
-    terminal.onResize(async (size) => {
-        const { cols, rows } = size;
-        await browser.runtime.sendMessage<RequestResizeTTY>({
-            jsonrpc: "2.0",
-            method: "tty.resize",
-            params: { tty: activeTtyId, cols, rows },
-        });
-    });
-    fitAddon.fit();
-
-    try {
-        const webglAddon = new WebglAddon();
-        webglAddon.onContextLoss(() => {
-            webglAddon.dispose();
-        });
-        terminal.loadAddon(webglAddon);
-    } catch {
-        // Canvas fallback.
-    }
-
-    let ws: WebSocket | null = new WebSocket(tty.url);
-    let ptyAttach: PtyAttachHandle | null = null;
-    let ephemeralUnloading = false;
-
-    const bindSocket = (socket: WebSocket, id: string) => {
-        ptyAttach?.dispose();
-        ws = socket;
-        activeTtyId = id;
-        ptyAttach = attachPtySocket(terminal, socket, {
-            isCurrent: () => !ephemeralUnloading && ws === socket,
-            onClose: () => {
-                if (ephemeralUnloading) {
-                    return;
-                }
-                void (async () => {
-                    try {
-                        const again = await attachTTY(id);
-                        if (again && !ephemeralUnloading) {
-                            bindSocket(new WebSocket(again.url), again.id);
-                            fitAddon.fit();
-                            terminal.focus();
-                            return;
-                        }
-                    } catch {
-                        // fall through
-                    }
-                    if (ephemeralUnloading) {
-                        return;
-                    }
-                    try {
-                        const created = await createTTY({ mode: "shell" });
-                        bindSocket(new WebSocket(created.url), created.id);
-                        fitAddon.fit();
-                        await browser.runtime.sendMessage<RequestResizeTTY>({
-                            jsonrpc: "2.0",
-                            method: "tty.resize",
-                            params: { tty: created.id, cols: terminal.cols, rows: terminal.rows },
-                        });
-                        terminal.focus();
-                    } catch (err) {
-                        console.error("shell recover failed:", err);
-                    }
-                })();
-            },
-        });
-    };
-
-    bindSocket(ws, tty.id);
-
-    globalThis.onbeforeunload = () => {
-        ephemeralUnloading = true;
-        ptyAttach?.dispose();
-        ptyAttach = null;
-        if (ws) {
-            try {
-                ws.close();
-            } catch {
-                // ignore
-            }
-        }
-    };
-    globalThis.onresize = () => {
-        fitAddon.fit();
-    };
-    terminal.onTitleChange((title) => {
-        document.title = `${title}  |  Agent Terminal`;
-    });
-    globalThis.onfocus = () => {
-        terminal.focus();
-    };
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", async (event) => {
-        const variant = event.matches ? "dark" : "light";
-        const resp = await browser.runtime.sendMessage<RequestGetXtermConfig, ResponseGetXtermConfig>({
-            jsonrpc: "2.0",
-            id: crypto.randomUUID(),
-            method: "xterm.getConfig",
-            params: { variant },
-        });
-        if ("error" in resp) {
-            return;
-        }
-        terminal.options.theme = resp.result.theme;
-    });
-    terminal.focus();
 }
 
 void main();

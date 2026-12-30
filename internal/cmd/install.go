@@ -118,9 +118,6 @@ func InstallNativeMessagingHost() error {
 			return fmt.Errorf("failed to create native messaging hosts directory: %w", err)
 		}
 
-		// Remove legacy host manifest if present.
-		_ = os.Remove(filepath.Join(browser.ManifestDir, legacyNativeHostManifest))
-
 		mf, err := os.Create(filepath.Join(browser.ManifestDir, nativeHostManifest))
 		if err != nil {
 			return fmt.Errorf("failed to get manifest file path: %w", err)

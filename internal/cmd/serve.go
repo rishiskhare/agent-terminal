@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -68,21 +67,6 @@ func (m *SessionManager) Get(id string) (*Session, bool) {
 	defer m.mu.RUnlock()
 	s, ok := m.sessions[id]
 	return s, ok
-}
-
-func (m *SessionManager) List() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	ids := make([]string, 0, len(m.sessions))
-	for id, s := range m.sessions {
-		s.mu.Lock()
-		closed := s.closed
-		s.mu.Unlock()
-		if !closed {
-			ids = append(ids, id)
-		}
-	}
-	return ids
 }
 
 func (m *SessionManager) wsURL(id string) string {
@@ -298,14 +282,6 @@ func NewCmdServe() *cobra.Command {
 	return cmd
 }
 
-// CommandMetadata holds structured metadata extracted from script files.
-type CommandMetadata struct {
-	Title               string   `json:"title"`
-	Contexts            []string `json:"contexts"`
-	DocumentUrlPatterns []string `json:"documentUrlPatterns,omitempty"`
-	TargetUrlPatterns   []string `json:"targetUrlPatterns,omitempty"`
-}
-
 func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Host {
 	messagingHost := jsonrpc.NewHost(logger)
 
@@ -341,7 +317,6 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 		mode, app := params.Mode, params.App
 		switch mode {
 		case "shell":
-			// Explicit shell — never apply defaultApp.
 			mode, app = "", ""
 		case "app":
 			if !isSafeAppID(app) {
@@ -351,15 +326,7 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 				return nil, fmt.Errorf("unknown app %q", app)
 			}
 		default:
-			// Legacy bare create: optional defaultApp.
-			if mode == "" && app == "" {
-				if defaultApp := k.String("defaultApp"); defaultApp != "" && appExists(defaultApp) {
-					mode = "app"
-					app = defaultApp
-				}
-			} else if app != "" && !isSafeAppID(app) {
-				return nil, fmt.Errorf("invalid app id %q", app)
-			}
+			return nil, fmt.Errorf("invalid mode %q", mode)
 		}
 
 		session, err := sessions.Create(func(tty pty.Pty, id string) (*pty.Cmd, error) {
@@ -401,15 +368,6 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 			"url": sessions.wsURL(session.ID),
 			"id":  session.ID,
 		}, nil
-	})
-
-	messagingHost.HandleRequest("tty.list", func(input []byte) (any, error) {
-		ids := sessions.List()
-		items := make([]map[string]string, 0, len(ids))
-		for _, id := range ids {
-			items = append(items, map[string]string{"id": id})
-		}
-		return map[string]any{"sessions": items}, nil
 	})
 
 	messagingHost.HandleRequest("tty.destroy", func(input []byte) (any, error) {
@@ -489,52 +447,6 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 		return xtermConfig, nil
 	})
 
-	messagingHost.HandleRequest("readFile", func(input []byte) (any, error) {
-		var params struct {
-			Path string `json:"path"`
-		}
-
-		if err := json.Unmarshal(input, &params); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal readFile params: %w", err)
-		}
-
-		content, err := os.ReadFile(params.Path)
-		if err != nil && errors.Is(err, os.ErrNotExist) {
-			return map[string]any{
-				"content": "",
-			}, nil
-		} else if err != nil {
-			return nil, fmt.Errorf("failed to read file: %w", err)
-		}
-
-		return map[string]any{
-			"content": string(content),
-		}, nil
-	})
-
-	messagingHost.HandleRequest("writeFile", func(input []byte) (any, error) {
-		var params struct {
-			Path    string `json:"path"`
-			Content string `json:"content"`
-		}
-
-		if err := json.Unmarshal(input, &params); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal writeFile params: %w", err)
-		}
-
-		f, err := os.OpenFile(params.Path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-		if err != nil {
-			return nil, fmt.Errorf("failed to open file for writing: %w", err)
-		}
-		defer f.Close()
-
-		if _, err := f.WriteString(params.Content); err != nil {
-			return nil, fmt.Errorf("failed to write file content: %w", err)
-		}
-
-		return map[string]any{}, nil
-	})
-
 	messagingHost.HandleRequest("config.get", func(input []byte) (any, error) {
 		cfg, err := readConfigMap()
 		if err != nil {
@@ -568,10 +480,6 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 			return nil, err
 		}
 		return map[string]any{"config": cfg}, nil
-	})
-
-	messagingHost.HandleRequest("doctor.status", func(input []byte) (any, error) {
-		return runDoctor(false)
 	})
 
 	messagingHost.HandleRequest("doctor.fix", func(input []byte) (any, error) {
@@ -901,53 +809,4 @@ func getFreePort() (int, error) {
 	}
 	defer l.Close()
 	return l.Addr().(*net.TCPAddr).Port, nil
-}
-
-func ExtractMetadata(reader io.Reader) (CommandMetadata, error) {
-	var result CommandMetadata
-	scanner := bufio.NewScanner(reader)
-
-	metadataRegex := regexp.MustCompile(`^.*?@agent-terminal\.(\w+)\s+(.*)\s*$`)
-
-	for scanner.Scan() {
-		line := scanner.Text()
-
-		matches := metadataRegex.FindStringSubmatch(line)
-		if len(matches) < 3 {
-			continue
-		}
-
-		key := matches[1]
-		rawValue := matches[2]
-
-		switch key {
-		case "title":
-			result.Title = rawValue
-		case "contexts":
-			var contextsRaw []string
-			err := json.Unmarshal([]byte(rawValue), &contextsRaw)
-			if err != nil {
-				return CommandMetadata{}, fmt.Errorf("failed to parse 'contexts' as string array from '%s': %w", rawValue, err)
-			}
-			result.Contexts = contextsRaw
-		case "documentUrlPatterns":
-			var patternsRaw []string
-			if err := json.Unmarshal([]byte(rawValue), &patternsRaw); err != nil {
-				return CommandMetadata{}, fmt.Errorf("failed to parse 'documentUrlPatterns' as string array from '%s': %w", rawValue, err)
-			}
-			result.DocumentUrlPatterns = patternsRaw
-		case "targetUrlPatterns":
-			var patternsRaw []string
-			if err := json.Unmarshal([]byte(rawValue), &patternsRaw); err != nil {
-				return CommandMetadata{}, fmt.Errorf("failed to parse 'targetUrlPatterns' as string array from '%s': %w", rawValue, err)
-			}
-			result.TargetUrlPatterns = patternsRaw
-		}
-	}
-
-	if err := scanner.Err(); err != nil {
-		return CommandMetadata{}, err
-	}
-
-	return result, nil
 }

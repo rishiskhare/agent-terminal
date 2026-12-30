@@ -5,7 +5,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -68,24 +67,6 @@ func TestNeedsSessionHeal(t *testing.T) {
 	}
 	if !needsSessionHeal("2|/b") {
 		t.Fatal("changed fingerprint should heal")
-	}
-}
-
-func TestVerifyCDPEndpointClosedPort(t *testing.T) {
-	// Bind and immediately close so the port is unused.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-
-	err = verifyCDPEndpoint("ws://"+addr+"/devtools/browser/x", 200*time.Millisecond)
-	if err == nil {
-		t.Fatal("expected error against closed port")
-	}
-	if !strings.Contains(err.Error(), "not reachable") {
-		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
