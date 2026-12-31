@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -162,7 +161,7 @@ func (m *SessionManager) reap(id string) {
 func (s *Session) finalize() {
 	s.teardownOnce.Do(func() {
 		s.close()
-		if err := closeNamedAgentBrowserSession(browserSessionName(s.ID)); err != nil && s.manager != nil {
+		if err := closeBrowserSession(browserSessionName(s.ID)); err != nil && s.manager != nil {
 			s.manager.logger.Debug("agent-browser session close", "session", browserSessionName(s.ID), "error", err)
 		}
 	})
@@ -170,12 +169,14 @@ func (s *Session) finalize() {
 
 func (s *Session) close() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.closed = true
 	if s.client != nil {
 		_ = s.client.Close()
 		s.client = nil
 	}
+	// On Windows, closing the PTY can wait for readLoop, which needs the lock.
+	s.mu.Unlock()
+
 	// Closing the PTY does not hang up the process while readLoop is still
 	// reading from it.
 	_ = s.Cmd.Process.Signal(syscall.SIGHUP)
@@ -328,10 +329,7 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 		case "shell":
 			app = ""
 		case "app":
-			if !isSafeAppID(app) {
-				return nil, fmt.Errorf("invalid app id %q", app)
-			}
-			if !appExists(app) {
+			if !slices.Contains(agents, app) {
 				return nil, fmt.Errorf("unknown app %q", app)
 			}
 		default:
@@ -423,11 +421,10 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 			return nil, err
 		}
 		themes, _ := listThemeNames()
-		apps, _ := listAppNames()
 		return map[string]any{
 			"config": cfg,
 			"themes": themes,
-			"apps":   apps,
+			"apps":   installedAgents(cfg.path()),
 			"path":   configPath(),
 		}, nil
 	})
@@ -452,8 +449,12 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 		return map[string]any{"config": cfg}, nil
 	})
 
-	messagingHost.HandleRequest("doctor.fix", func(input []byte) (any, error) {
-		return runDoctor(true)
+	messagingHost.HandleRequest("doctor.run", func(input []byte) (any, error) {
+		checks, err := runChecks()
+		if err != nil {
+			return nil, err
+		}
+		return summarizeChecks(checks), nil
 	})
 
 	return messagingHost
@@ -497,178 +498,50 @@ func listThemeNames() ([]string, error) {
 	return names, nil
 }
 
-func listAppNames() ([]string, error) {
-	entries, err := os.ReadDir(appDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []string{}, nil
-		}
-		return nil, err
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		names = append(names, strings.TrimSuffix(name, filepath.Ext(name)))
-	}
-	return names, nil
-}
-
-var safeAppIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-
-func isSafeAppID(app string) bool {
-	return app != "" && safeAppIDRe.MatchString(app)
-}
-
-func appExists(app string) bool {
-	if !isSafeAppID(app) {
-		return false
-	}
-	entrypoint := filepath.Join(appDir, app)
-	if _, err := os.Stat(entrypoint); err == nil {
-		return true
-	}
-	entries, err := os.ReadDir(appDir)
-	if err != nil {
-		return false
-	}
-	for _, file := range entries {
-		if file.IsDir() {
-			continue
-		}
-		name := file.Name()
-		if strings.TrimSuffix(name, filepath.Ext(name)) == app {
-			return true
-		}
-	}
-	return false
-}
-
 func browserSessionName(ttyID string) string {
 	return "at-" + ttyID
 }
 
-// buildPtyCommand returns the command for a new terminal. An empty app runs the
-// configured shell.
-func buildPtyCommand(tty pty.Pty, id, app string) (*pty.Cmd, error) {
+// buildPtyCommand returns the command for a new terminal. An empty agent runs
+// the configured shell.
+func buildPtyCommand(tty pty.Pty, id, agent string) (*pty.Cmd, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
 	}
 
 	var cmd *pty.Cmd
-	if app != "" {
-		entrypoint := filepath.Join(appDir, app)
-		stat, err := os.Stat(entrypoint)
-
-		if os.IsNotExist(err) {
-			files, readErr := os.ReadDir(appDir)
-			if readErr == nil {
-				for _, file := range files {
-					if file.IsDir() {
-						continue
-					}
-
-					name := file.Name()
-					nameWithoutExt := strings.TrimSuffix(name, filepath.Ext(name))
-
-					if nameWithoutExt == app {
-						entrypoint = filepath.Join(appDir, name)
-						stat, err = os.Stat(entrypoint)
-						break
-					}
-				}
-			}
-		}
-
+	if agent != "" {
+		self, err := os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("failed to stat app entrypoint: %w", err)
+			return nil, fmt.Errorf("find this program: %w", err)
 		}
-
-		if stat.IsDir() {
-			return nil, fmt.Errorf("app entrypoint is a directory, expected a file: %s", entrypoint)
-		}
-
-		if stat.Mode()&0111 == 0 {
-			if err := os.Chmod(entrypoint, 0755); err != nil {
-				return nil, fmt.Errorf("failed to make app entrypoint executable: %w", err)
-			}
-		}
-
-		if err := ensureAgentAppScript(entrypoint, app); err != nil {
-			return nil, fmt.Errorf("failed to refresh app launcher: %w", err)
-		}
-
-		cmd = tty.Command(entrypoint)
+		cmd = tty.Command(self, "launch", agent)
 	} else {
-		cmd = tty.Command(cfg.Command, cfg.Args...)
+		shell, err := findExecutable(cfg.Command, cfg.path())
+		if err != nil {
+			return nil, err
+		}
+		cmd = tty.Command(shell, cfg.Args...)
 	}
 
-	// Always keep the agent-browser shim first. Interactive shells often rewrite
-	// PATH from rc files and would otherwise hit a non-gated agent-browser
-	// (Auto-launch / Chrome-for-Testing) instead of browser-gate.
-	pathForPty := prependPath(firstNonEmpty(cfg.Env["PATH"], os.Getenv("PATH")), shimDir)
-	// AGENT_BROWSER_SESSION is forced last so config env cannot override isolation.
-	cmd.Env = mergePtyEnv(os.Environ(), map[string]string{
-		"TERM":                   "xterm-256color",
-		"TERM_PROGRAM":           "agent-terminal",
-		"AGENT_TERMINAL_BROWSER": filepath.Join(shimDir, "agent-browser"),
-	}, cfg.Env, map[string]string{
-		"PATH":                  pathForPty,
-		"AGENT_BROWSER_SESSION": browserSessionName(id),
-	})
+	// The last value of a repeated variable wins.
+	cmd.Env = append(os.Environ(),
+		"TERM=xterm-256color",
+		"TERM_PROGRAM=agent-terminal",
+		// Makes agent-browser use the running Chrome and never start another one.
+		"AGENT_BROWSER_AUTO_CONNECT=1",
+	)
+	for key, value := range cfg.Env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	cmd.Env = append(cmd.Env, "AGENT_BROWSER_SESSION="+browserSessionName(id))
 
 	cmd.Dir, err = ensureWorkspace()
 	if err != nil {
 		return nil, err
 	}
-
-	// Do not heal/close --all here: that nukes sibling PTY browser sessions.
-	// Gate heals on the first browser command when the CDP fingerprint changes.
-
 	return cmd, nil
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-// mergePtyEnv builds the PTY environment. Later maps win; keys replace any
-// prior entry so config PATH (with the agent-browser shim) is not ignored
-// behind a duplicate inherited PATH= (getenv uses the first occurrence).
-func mergePtyEnv(base []string, overlays ...map[string]string) []string {
-	envMap := map[string]string{}
-	order := make([]string, 0, len(base)+8)
-	for _, e := range base {
-		key, val, ok := strings.Cut(e, "=")
-		if !ok {
-			continue
-		}
-		if _, exists := envMap[key]; !exists {
-			order = append(order, key)
-		}
-		envMap[key] = val
-	}
-	for _, overlay := range overlays {
-		for key, val := range overlay {
-			if _, exists := envMap[key]; !exists {
-				order = append(order, key)
-			}
-			envMap[key] = val
-		}
-	}
-	out := make([]string, 0, len(order))
-	for _, key := range order {
-		out = append(out, key+"="+envMap[key])
-	}
-	return out
 }
 
 func NewWebSocketHandler(sessions *SessionManager) http.Handler {

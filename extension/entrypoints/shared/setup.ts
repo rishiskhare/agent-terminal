@@ -1,14 +1,14 @@
-const SETUP_COMMANDS = `go build -o agent-terminal .
-./agent-terminal install`;
+const GUIDE_URL = "https://github.com/rishiskhare/agent-terminal#quick-start";
 
-/** Minimal native-host disconnect screen: error + install commands + Retry. */
+/** Minimal native-host disconnect screen: error + install steps + Retry. */
 export function renderSetupScreen(errorMessage?: string): HTMLElement {
     const root = document.createElement("div");
     root.className = "at-setup";
     root.innerHTML = `
       <h1 class="at-setup__title">Native host not connected</h1>
       ${errorMessage ? `<p class="at-setup__error">${escapeHtml(errorMessage)}</p>` : ""}
-      <pre class="at-setup__commands"><code>${SETUP_COMMANDS}</code></pre>
+      <p><a href="${GUIDE_URL}" target="_blank" rel="noreferrer">Download Agent Terminal</a>, then run:</p>
+      <pre class="at-setup__commands"><code>agent-terminal install</code></pre>
       <button type="button" class="at-btn at-btn--primary" data-action="retry">Retry</button>
     `;
 

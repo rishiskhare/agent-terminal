@@ -32,25 +32,7 @@ export type RequestConfigSet = JSONRPCRequestBase<"config.set", {
     config: Record<string, unknown>;
 }>;
 
-export type RequestDoctorFix = JSONRPCRequestBase<"doctor.fix", undefined>;
-
-export type DoctorCheck = {
-    id: string;
-    label: string;
-    status: "ok" | "warn" | "error" | "info";
-    detail: string;
-    fixHint?: string;
-};
-
-export type DoctorStatusResult = {
-    ok: boolean;
-    level: "ok" | "warn" | "error";
-    checks: DoctorCheck[];
-    agents?: string[];
-    message: string;
-    config?: Record<string, unknown>;
-};
-
+export type RequestDoctorRun = JSONRPCRequestBase<"doctor.run", undefined>;
 
 type JSONRPCResponseBase<T extends Record<string, any> = Record<string, any>> = {
     jsonrpc: "2.0";
@@ -97,4 +79,7 @@ export type ResponseConfigSet = JSONRPCResponseBase<{
     config: Record<string, unknown>;
 }>
 
-export type ResponseDoctorFix = JSONRPCResponseBase<DoctorStatusResult>
+export type ResponseDoctorRun = JSONRPCResponseBase<{
+    ok: boolean;
+    message: string;
+}>

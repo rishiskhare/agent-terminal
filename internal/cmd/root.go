@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -13,13 +14,11 @@ var (
 	keepalivePingTimeout = 20 * time.Second
 )
 
-var configDir = filepath.Join(os.Getenv("HOME"), ".config", "agent-terminal")
-var cacheDir = filepath.Join(os.Getenv("HOME"), ".cache", "agent-terminal")
-var dataDir = filepath.Join(os.Getenv("HOME"), ".local", "share", "agent-terminal")
-var appDir = filepath.Join(configDir, "apps")
-var shimDir = filepath.Join(dataDir, "bin")
-
-const nativeHostManifest = "com.agentterminal.native.json"
+var (
+	configDir = filepath.Join(userHomeDir(), ".config", "agent-terminal")
+	cacheDir  = filepath.Join(userHomeDir(), ".cache", "agent-terminal")
+	dataDir   = filepath.Join(userHomeDir(), ".local", "share", "agent-terminal")
+)
 
 // extensionOrigin identifies the Chrome extension. Its ID is derived from the
 // manifest key in extension/wxt.config.ts.
@@ -31,17 +30,29 @@ func NewCmdRoot(version string) *cobra.Command {
 		SilenceUsage: true,
 		Short:        "An integrated terminal for your agent in your browser",
 		Version:      version,
-		Args:         cobra.ArbitraryArgs,
 	}
-
-	cmd.Flags().SetInterspersed(true)
 
 	cmd.AddCommand(
 		NewCmdServe(),
 		NewCmdInstall(),
 		NewCmdDoctor(),
-		NewCmdBrowserGate(),
+		NewCmdLaunch(),
 	)
+	cmd.SetArgs(commandArgs(os.Args[1:]))
 
 	return cmd
+}
+
+// commandArgs selects the serve command when Chrome starts this program. Chrome
+// passes the extension's origin first, and on Windows also a window handle.
+func commandArgs(args []string) []string {
+	if len(args) > 0 && strings.HasPrefix(args[0], extensionOrigin) {
+		return []string{"serve"}
+	}
+	return args
+}
+
+func userHomeDir() string {
+	home, _ := os.UserHomeDir()
+	return home
 }

@@ -27,6 +27,14 @@ type config struct {
 	CodexSandboxNetwork bool `json:"codexSandboxNetwork"`
 }
 
+// path returns the PATH for finding programs and for new terminals.
+func (c config) path() string {
+	if saved := c.Env["PATH"]; saved != "" {
+		return saved
+	}
+	return os.Getenv("PATH")
+}
+
 func configPath() string {
 	return filepath.Join(configDir, "config.json")
 }
@@ -107,6 +115,8 @@ func defaultShell() string {
 		return "/bin/zsh"
 	case "linux":
 		return "/bin/bash"
+	case "windows":
+		return "powershell.exe"
 	default:
 		return "/bin/sh"
 	}

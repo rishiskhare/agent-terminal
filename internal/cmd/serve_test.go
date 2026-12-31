@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,6 +21,9 @@ import (
 func TestDestroyEndsProcess(t *testing.T) {
 	sessions := NewSessionManager(0, slog.New(slog.DiscardHandler))
 	session, err := sessions.Create(func(tty pty.Pty, _ string) (*pty.Cmd, error) {
+		if runtime.GOOS == "windows" {
+			return tty.Command("cmd.exe", "/c", "echo ready & pause"), nil
+		}
 		return tty.Command("/bin/sh", "-c", "echo ready; exec cat"), nil
 	})
 	if err != nil {

@@ -1,10 +1,10 @@
 import {
     RequestConfigGet,
     RequestConfigSet,
-    RequestDoctorFix,
+    RequestDoctorRun,
     ResponseConfigGet,
     ResponseConfigSet,
-    ResponseDoctorFix,
+    ResponseDoctorRun,
 } from "./rpc";
 
 const form = document.getElementById("settings-form") as HTMLFormElement;
@@ -140,10 +140,10 @@ async function save(event: Event) {
 
 async function runDoctor() {
     setStatus("Running doctor…");
-    const resp = await browser.runtime.sendMessage<RequestDoctorFix, ResponseDoctorFix>({
+    const resp = await browser.runtime.sendMessage<RequestDoctorRun, ResponseDoctorRun>({
         jsonrpc: "2.0",
         id: crypto.randomUUID(),
-        method: "doctor.fix",
+        method: "doctor.run",
         params: undefined,
     });
     if ("error" in resp) {
@@ -151,7 +151,6 @@ async function runDoctor() {
         return;
     }
     setStatus(resp.result.message, resp.result.ok ? "ok" : "error");
-    await load();
 }
 
 form.addEventListener("submit", (e) => void save(e));

@@ -1,161 +1,98 @@
 package cmd
 
 import (
-	"embed"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"text/template"
 
 	"github.com/spf13/cobra"
 )
 
-//go:embed all:embed
-var embedFs embed.FS
-
-// findExecPath reconstructs the executable path without using os.Executable()
-func findExecPath(entry string) (string, error) {
-	if filepath.IsAbs(entry) {
-		return filepath.Clean(entry), nil
-	}
-
-	// 2. If it contains a path separator, it's relative to the current directory
-	// Example: ./my-app or bin/my-app
-	if filepath.Base(entry) != entry {
-		return filepath.Abs(entry)
-	}
-
-	// 3. It's a bare name (e.g., "my-app"), so we must search the system PATH
-	// exec.LookPath mimics the shell's logic to find the binary
-	lp, err := exec.LookPath(entry)
-	if err != nil {
-		return "", fmt.Errorf("could not locate executable in PATH: %w", err)
-	}
-
-	// LookPath might return a relative path depending on the OS/Env;
-	// we convert it to absolute to be sure.
-	return filepath.Abs(lp)
-}
+const nativeHostName = "com.agentterminal.native"
 
 func NewCmdInstall() *cobra.Command {
 	return &cobra.Command{
 		Use:   "install",
-		Short: "Install native messaging host manifest",
+		Short: "Connect this program to the Chrome extension",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := InstallNativeMessagingHost(); err != nil {
+			if err := install(); err != nil {
 				return err
 			}
-			cmd.PrintErrln("Installed native messaging host manifest.")
+			cmd.PrintErrln("Installed. Run this again if you move this program or change your PATH.")
 
-			if _, err := runDoctor(true); err != nil {
-				cmd.PrintErrf("Doctor: %v\n", err)
-			} else {
-				cmd.PrintErrln("Doctor applied safe defaults. Open the Agent Terminal side panel.")
+			checks, err := runChecks()
+			if err != nil {
+				return err
 			}
+			printChecks(cmd, checks)
 			return nil
 		},
 	}
 }
 
-// InstallNativeMessagingHost writes the host wrapper and browser manifests.
-func InstallNativeMessagingHost() error {
-	if err := os.MkdirAll(dataDir, 0755); err != nil {
-		return fmt.Errorf("failed to create data directory: %w", err)
-	}
-
-	hostTemplate, err := template.ParseFS(embedFs, "embed/native_messaging_host.tmpl")
+func install() error {
+	// Stop before changing anything if the user's config cannot be read.
+	cfg, err := loadConfig()
 	if err != nil {
-		return fmt.Errorf("failed to parse template: %w", err)
+		return err
+	}
+	if err := installNativeHost(); err != nil {
+		return err
 	}
 
-	hostPath := filepath.Join(dataDir, "native_messaging_host")
-	f, err := os.Create(hostPath)
-	if err != nil {
-		return fmt.Errorf("failed to create native messaging host file: %w", err)
-	}
-	defer f.Close()
-
-	execPath, err := findExecPath(os.Args[0])
-	if err != nil {
-		return fmt.Errorf("failed to get executable path: %w", err)
+	// Chrome starts the native host with a shorter PATH than the user's shell
+	// has, so save this one for finding agents and for new terminals.
+	env := map[string]string{}
+	maps.Copy(env, cfg.Env)
+	env["PATH"] = os.Getenv("PATH")
+	if err := updateConfig(map[string]any{"env": env}); err != nil {
+		return err
 	}
 
-	if err := hostTemplate.Execute(f, map[string]interface{}{
-		"ExecPath": execPath,
-	}); err != nil {
-		return fmt.Errorf("failed to execute template: %w", err)
+	if _, err := ensureWorkspace(); err != nil {
+		return err
 	}
-
-	if err := os.Chmod(hostPath, 0755); err != nil {
-		return fmt.Errorf("failed to make host file executable: %w", err)
-	}
-
-	manifestTemplate, err := template.ParseFS(embedFs, "embed/"+nativeHostManifest+".tmpl")
-	if err != nil {
-		return fmt.Errorf("failed to parse manifest template: %w", err)
-	}
-
-	browsers, err := GetBrowsers()
-	if err != nil {
-		return fmt.Errorf("failed to get manifest directories: %w", err)
-	}
-
-	for _, browser := range browsers {
-		if _, err := os.Stat(filepath.Dir(browser.ManifestDir)); os.IsNotExist(err) {
-			continue
-		}
-
-		if err := os.MkdirAll(browser.ManifestDir, 0755); err != nil {
-			return fmt.Errorf("failed to create native messaging hosts directory: %w", err)
-		}
-
-		mf, err := os.Create(filepath.Join(browser.ManifestDir, nativeHostManifest))
-		if err != nil {
-			return fmt.Errorf("failed to get manifest file path: %w", err)
-		}
-
-		if err := manifestTemplate.Execute(mf, map[string]interface{}{
-			"Path":            hostPath,
-			"ExtensionOrigin": extensionOrigin,
-		}); err != nil {
-			mf.Close()
-			return fmt.Errorf("failed to execute manifest template: %w", err)
-		}
-		mf.Close()
-	}
-
-	return nil
+	return removeLegacyFiles()
 }
 
-type Browser struct {
-	ManifestDir string
-}
-
-func GetBrowsers() ([]Browser, error) {
-	switch runtime.GOOS {
-	case "darwin":
-		supportDir := filepath.Join(os.Getenv("HOME"), "Library", "Application Support")
-		return []Browser{
-			{filepath.Join(supportDir, "Google", "Chrome", "NativeMessagingHosts")},
-			{filepath.Join(supportDir, "Chromium", "NativeMessagingHosts")},
-			{filepath.Join(supportDir, "BraveSoftware", "Brave-Browser", "NativeMessagingHosts")},
-			{filepath.Join(supportDir, "Vivaldi", "NativeMessagingHosts")},
-			{filepath.Join(supportDir, "net.imput.helium", "NativeMessagingHosts")},
-			{filepath.Join(supportDir, "Microsoft", "Edge", "NativeMessagingHosts")},
-		}, nil
-	case "linux":
-		linuxConfigDir := filepath.Join(os.Getenv("HOME"), ".config")
-		return []Browser{
-			{filepath.Join(linuxConfigDir, "google-chrome", "NativeMessagingHosts")},
-			{filepath.Join(linuxConfigDir, "chromium", "NativeMessagingHosts")},
-			{filepath.Join(linuxConfigDir, "microsoft-edge", "NativeMessagingHosts")},
-			{filepath.Join(linuxConfigDir, "brave", "NativeMessagingHosts")},
-			{filepath.Join(linuxConfigDir, "vivaldi", "NativeMessagingHosts")},
-			{filepath.Join(linuxConfigDir, "helium", "NativeMessagingHosts")},
-		}, nil
+// installNativeHost tells Chrome where this program is.
+// See https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
+func installNativeHost() error {
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find this program: %w", err)
+	}
+	manifest, err := json.MarshalIndent(map[string]any{
+		"name":            nativeHostName,
+		"description":     "An integrated terminal for your agent in your browser",
+		"type":            "stdio",
+		"path":            self,
+		"allowed_origins": []string{extensionOrigin + "/"},
+	}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode native host manifest: %w", err)
 	}
 
-	return nil, fmt.Errorf("unsupported OS: %s", runtime.GOOS)
+	path := nativeHostManifestPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("create native host folder: %w", err)
+	}
+	if err := os.WriteFile(path, append(manifest, '\n'), 0644); err != nil {
+		return fmt.Errorf("write native host manifest: %w", err)
+	}
+	return registerNativeHost(path)
+}
+
+// removeLegacyFiles removes what older versions generated.
+func removeLegacyFiles() error {
+	if err := os.RemoveAll(filepath.Join(dataDir, "bin")); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(dataDir, "native_messaging_host")); err != nil {
+		return err
+	}
+	return removeLegacyHomeBlocks()
 }

@@ -31,7 +31,7 @@ after(() => fs.rmSync(binDir, { recursive: true, force: true }));
 beforeEach(async () => {
     // macOS's own temporary folder is too long a path for agent-browser's socket.
     home = fs.mkdtempSync("/tmp/agent-terminal-home-");
-    const env = { PATH: process.env.PATH, HOME: home, SHELL: "/bin/sh" };
+    const env = { PATH: `${home}/bin:${process.env.PATH}`, HOME: home, SHELL: "/bin/sh" };
     const installDir = path.join(home, chromeDir);
     fs.mkdirSync(installDir, { recursive: true });
     execFileSync(bin, ["install"], { env, stdio: "pipe" });
@@ -109,6 +109,9 @@ test("saved settings persist and apply to new terminals", async () => {
     await options.reload();
     await waitForStatus("Loaded.");
     assert.equal(await options.$eval("#env", (el) => el.value), "GREETING=hello");
+    // The test's home folder has no Chrome settings file for the doctor to read.
+    await options.click("#run-doctor");
+    await waitForStatus("Chrome remote debugging: ");
     await options.close();
 
     await openTab();
@@ -116,11 +119,29 @@ test("saved settings persist and apply to new terminals", async () => {
     await waitForLine("greeting=hello");
 });
 
+test("the menu starts an agent, and a shell follows when it exits", async () => {
+    fs.mkdirSync(path.join(home, "bin"));
+    fs.writeFileSync(path.join(home, "bin/claude"), "#!/bin/sh\necho agent ready\nexec sleep 60\n", { mode: 0o755 });
+
+    await panel.click(".at-launcher__chevron");
+    await panel.locator(".at-launcher__item ::-p-text(Claude)").click();
+    await waitForTabs(2);
+    await waitForLine("agent ready");
+
+    await panel.keyboard.down("Control");
+    await panel.keyboard.press("c");
+    await panel.keyboard.up("Control");
+    await run("echo back in the shell");
+    await waitForLine("back in the shell");
+    await waitForTabs(2);
+});
+
 test("agent-browser controls the live tab and exits with Chrome", async () => {
     const [page] = await browser.pages();
     await page.setContent(`<button onclick="document.title = 'clicked'">Buy</button>`);
 
-    await run("agent-browser click button; echo exit=$?");
+    // The session starts in its own blank tab, so pick the page's tab first.
+    await run("agent-browser tab t1 && agent-browser click button; echo exit=$?");
     await waitForLine("exit=0");
     assert.equal(await page.title(), "clicked");
 
@@ -206,7 +227,7 @@ async function waitFor(what, check) {
 
 function countHosts() {
     const commands = execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" }).split("\n");
-    return commands.filter((command) => command.trim() === `${bin} serve`).length;
+    return commands.filter((command) => command.startsWith(`${bin} chrome-extension://`)).length;
 }
 
 function isRunning(pid) {

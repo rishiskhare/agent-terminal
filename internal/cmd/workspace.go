@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,9 @@ const (
 	managedBlockStart = "<!-- agent-terminal:start -->"
 	managedBlockEnd   = "<!-- agent-terminal:end -->"
 )
+
+//go:embed embed
+var embedFs embed.FS
 
 // workspaceDir is where side-panel terminals start. Coding agents read
 // AGENTS.md or CLAUDE.md from their working directory, so keeping the browser
@@ -82,29 +86,19 @@ func cutManagedBlock(content string) (before, after string, ok bool) {
 	return before, strings.TrimPrefix(after, "\n"), true
 }
 
-// legacyHomeFiles are instruction files that older versions wrote to $HOME,
-// where they applied to every agent session below it. CLAUDE.md comes first
-// because it may be a symlink to AGENTS.md.
-func legacyHomeFiles() []string {
-	home := os.Getenv("HOME")
-	return []string{
-		filepath.Join(home, "CLAUDE.md"),
-		filepath.Join(home, "AGENTS.md"),
-	}
-}
-
-// removeLegacyHomeBlocks removes the managed block from legacyHomeFiles and
-// deletes a file only when nothing else is left in it. It returns the files it
-// changed.
-func removeLegacyHomeBlocks() ([]string, error) {
-	var changed []string
-	for _, path := range legacyHomeFiles() {
+// removeLegacyHomeBlocks removes the rules that older versions wrote to the
+// home folder, where they applied to every agent session below it. It deletes a
+// file only when nothing else is left in it.
+func removeLegacyHomeBlocks() error {
+	// CLAUDE.md comes first because it may be a symlink to AGENTS.md.
+	for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
+		path := filepath.Join(userHomeDir(), name)
 		data, err := os.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return changed, err
+			return err
 		}
 		before, after, ok := cutManagedBlock(string(data))
 		if !ok {
@@ -121,78 +115,8 @@ func removeLegacyHomeBlocks() ([]string, error) {
 			err = os.WriteFile(path, []byte(remaining), 0644)
 		}
 		if err != nil {
-			return changed, err
-		}
-		changed = append(changed, path)
-	}
-	return changed, nil
-}
-
-// fixWorkspace prepares the workspace and cleans up after older versions.
-func fixWorkspace() []DoctorCheck {
-	var checks []DoctorCheck
-
-	workspace := DoctorCheck{ID: "workspace", Label: "Side-panel workspace", Status: "ok"}
-	if dir, err := ensureWorkspace(); err != nil {
-		workspace.Status = "error"
-		workspace.Detail = err.Error()
-		workspace.FixHint = "Check permissions on " + dataDir
-	} else {
-		workspace.Detail = dir
-	}
-	checks = append(checks, workspace)
-
-	changed, err := removeLegacyHomeBlocks()
-	if len(changed) > 0 {
-		checks = append(checks, DoctorCheck{
-			ID:     "legacyHomeRules",
-			Label:  "Old browser rules in home folder",
-			Status: "ok",
-			Detail: "Removed from " + strings.Join(changed, ", "),
-		})
-	}
-	if err != nil {
-		checks = append(checks, DoctorCheck{
-			ID:      "legacyHomeRules",
-			Label:   "Old browser rules in home folder",
-			Status:  "warn",
-			Detail:  err.Error(),
-			FixHint: "Remove the text between the agent-terminal:start and agent-terminal:end markers",
-		})
-	}
-	return checks
-}
-
-// checkWorkspace reports the same state as fixWorkspace without writing.
-func checkWorkspace() []DoctorCheck {
-	var checks []DoctorCheck
-
-	workspace := DoctorCheck{
-		ID:     "workspace",
-		Label:  "Side-panel workspace",
-		Status: "ok",
-		Detail: workspaceDir(),
-	}
-	if _, err := os.Stat(workspaceDir()); err != nil {
-		workspace.Status = "info"
-		workspace.Detail = "Created when the first side-panel terminal opens"
-	}
-	checks = append(checks, workspace)
-
-	for _, path := range legacyHomeFiles() {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		if _, _, ok := cutManagedBlock(string(data)); ok {
-			checks = append(checks, DoctorCheck{
-				ID:      "legacyHomeRules",
-				Label:   "Old browser rules in home folder",
-				Status:  "warn",
-				Detail:  path + " still applies them to agents outside the side panel",
-				FixHint: "Run: agent-terminal doctor --fix",
-			})
+			return err
 		}
 	}
-	return checks
+	return nil
 }

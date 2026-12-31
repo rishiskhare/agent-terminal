@@ -5,9 +5,6 @@ import { CreateTTYOpts } from "./windowTabs";
 const LAST_APP_KEY = "agent-terminal.lastApp";
 const SHELL_ID = "";
 
-/** Product agents in display order (only shown when present in apps/). */
-const PRODUCT_ORDER = ["claude", "codex", "cursor-agent", "hermes", "openclaw"] as const;
-
 const LABELS: Record<string, string> = {
     claude: "Claude",
     codex: "Codex",
@@ -53,10 +50,7 @@ export async function fetchAppNames(): Promise<string[]> {
         method: "config.get",
         params: undefined,
     });
-    if ("error" in resp || !Array.isArray(resp.result.apps)) {
-        return [];
-    }
-    return resp.result.apps.filter((a) => typeof a === "string" && a && a !== "agent-browser");
+    return "error" in resp ? [] : resp.result.apps;
 }
 
 /** Drop stale lastApp; shell is always valid. */
@@ -72,15 +66,6 @@ export function optsFromAppId(appId: string): CreateTTYOpts {
         return { mode: "shell" };
     }
     return { mode: "app", app: appId };
-}
-
-/** Known product order, then any extra apps/, then Terminal. */
-export function orderLauncherIds(apps: string[]): string[] {
-    const known = PRODUCT_ORDER.filter((id) => apps.includes(id));
-    const extras = apps
-        .filter((id) => !(PRODUCT_ORDER as readonly string[]).includes(id))
-        .sort();
-    return [...known, ...extras, SHELL_ID];
 }
 
 export function mountAgentLauncher(
@@ -226,7 +211,7 @@ export function mountAgentLauncher(
         menuEl.className = "at-launcher__menu";
         menuEl.setAttribute("role", "menu");
 
-        const ids = orderLauncherIds(apps);
+        const ids = [...apps, SHELL_ID];
         menuItems = [];
         ids.forEach((id, i) => {
             const item = document.createElement("button");

@@ -8,7 +8,7 @@ import (
 )
 
 func TestLoadConfigDefaultsWithoutFile(t *testing.T) {
-	withTempAgentDirs(t)
+	useTempHome(t)
 	t.Setenv("SHELL", "/bin/test-shell")
 
 	got, err := loadConfig()
@@ -30,7 +30,7 @@ func TestLoadConfigDefaultsWithoutFile(t *testing.T) {
 }
 
 func TestXtermConfigUsesChosenTheme(t *testing.T) {
-	withTempAgentDirs(t)
+	useTempHome(t)
 	// Older versions of doctor wrote themeDark, which overrode the chosen theme.
 	writeTestFile(t, configPath(), `{"theme":"Dracula","themeDark":"Tomorrow Night"}`)
 
@@ -48,7 +48,7 @@ func TestXtermConfigUsesChosenTheme(t *testing.T) {
 }
 
 func TestLoadConfigReplacesUnknownTheme(t *testing.T) {
-	withTempAgentDirs(t)
+	useTempHome(t)
 	writeTestFile(t, configPath(), `{"theme":"Removed Theme"}`)
 
 	cfg, err := loadConfig()
@@ -64,7 +64,7 @@ func TestLoadConfigReplacesUnknownTheme(t *testing.T) {
 }
 
 func TestUpdateConfigKeepsOtherSettings(t *testing.T) {
-	withTempAgentDirs(t)
+	useTempHome(t)
 	writeTestFile(t, configPath(), `{"custom":true,"env":{"OLD":"1"},"xterm":{"fontSize":13,"scrollback":9999}}`)
 
 	if err := updateConfig(map[string]any{
@@ -91,7 +91,7 @@ func TestUpdateConfigKeepsOtherSettings(t *testing.T) {
 }
 
 func TestInvalidConfigIsReportedAndKept(t *testing.T) {
-	withTempAgentDirs(t)
+	useTempHome(t)
 	const typo = `{"command":"/bin/zsh",}`
 	writeTestFile(t, configPath(), typo)
 

@@ -5,20 +5,24 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/aymanbagabas/go-pty"
 )
 
 const testBlock = managedBlockStart + "\nrules\n" + managedBlockEnd + "\n"
 
-// useTempHome points $HOME and dataDir at a temporary folder.
+// useTempHome keeps a test away from the user's files.
 func useTempHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	orig := dataDir
-	t.Cleanup(func() { dataDir = orig })
-	dataDir = filepath.Join(home, ".local", "share", "agent-terminal")
+	t.Setenv("USERPROFILE", home)  // The home folder on Windows.
+	t.Setenv("LOCALAPPDATA", home) // Chrome's data folder on Windows.
+	origConfig, origData := configDir, dataDir
+	t.Cleanup(func() { configDir, dataDir = origConfig, origData })
+	configDir = filepath.Join(home, "config")
+	dataDir = filepath.Join(home, "data")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	return home
 }
 
@@ -95,7 +99,7 @@ func TestRemoveLegacyHomeBlocks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(useTempHome(t), "AGENTS.md")
 			writeTestFile(t, path, tt.content)
-			if _, err := removeLegacyHomeBlocks(); err != nil {
+			if err := removeLegacyHomeBlocks(); err != nil {
 				t.Fatal(err)
 			}
 			if tt.deleted {
@@ -118,59 +122,12 @@ func TestRemoveLegacyHomeBlocksWithSymlink(t *testing.T) {
 	if err := os.Symlink("AGENTS.md", claude); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := removeLegacyHomeBlocks(); err != nil {
+	if err := removeLegacyHomeBlocks(); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{agents, claude} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Fatalf("%s still exists (err %v)", path, err)
-		}
-	}
-}
-
-func TestBuildPtyCommandWorkingDir(t *testing.T) {
-	withTempAgentDirs(t)
-	useTempHome(t)
-	tty, err := pty.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tty.Close()
-
-	cmd, err := buildPtyCommand(tty, "id", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cmd.Dir != workspaceDir() {
-		t.Fatalf("got dir %q, want %q", cmd.Dir, workspaceDir())
-	}
-}
-
-func TestWorkspaceRulesCoverRouting(t *testing.T) {
-	useTempHome(t)
-	dir, err := ensureWorkspace()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rules := readTestFile(t, filepath.Join(dir, "AGENTS.md"))
-	for _, want := range []string{
-		"side-panel PTY",
-		"Web Search",
-		"search for …",
-		"AGENT_TERMINAL_BROWSER",
-		"AGENT_BROWSER_SESSION",
-		"close --all",
-		"never inside `batch`",
-		"cannot attach to your live Chrome",
-		"Auto-launch failed",
-		"Do not open Chrome",
-		"CODEX_SANDBOX_NETWORK_DISABLED",
-		"doctor --fix alone will not help",
-		"codexSandboxNetwork",
-		"close this Codex tab",
-	} {
-		if !strings.Contains(rules, want) {
-			t.Errorf("workspace AGENTS.md missing %q", want)
 		}
 	}
 }
