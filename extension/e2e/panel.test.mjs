@@ -152,6 +152,21 @@ test("agent-browser controls the live tab and exits with Chrome", async () => {
     await waitFor("agent-browser to exit", () => !isRunning(pid));
 });
 
+test("each terminal controls its own Chrome tab", async () => {
+    // Chrome focuses the new page, so click the terminal before typing again.
+    await run("agent-browser open data:,first; echo exit=$?");
+    await waitForLine("exit=0");
+    await panel.click(".xterm-screen");
+    await openTab();
+    await run("agent-browser open data:,second; echo exit=$?");
+    await waitForLine("exit=0");
+
+    await panel.click(".at-tabs__tab:not(.at-tabs__tab--active)");
+    await waitFor("the first terminal", async () => (await screenLines()).includes("previous tab"));
+    await run("agent-browser get url");
+    await waitForLine("data:,first");
+});
+
 async function openPanel() {
     [extension] = (await browser.extensions()).values();
     const target = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: TIMEOUT_MS });

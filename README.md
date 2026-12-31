@@ -47,7 +47,7 @@ On Windows, run this in PowerShell:
 irm https://github.com/rishiskhare/agent-terminal/releases/latest/download/install.ps1 | iex
 ```
 
-This puts Agent Terminal in the `AgentTerminal` folder in your home folder. It also installs [agent-browser](https://github.com/vercel-labs/agent-browser) if you do not have it. If you already have it, you need version 0.39 or newer.
+This puts Agent Terminal in the `AgentTerminal` folder in your home folder. It also installs [agent-browser](https://github.com/vercel-labs/agent-browser), the tool that controls Chrome, or updates it if you have it.
 
 **2. Add the extension.** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `AgentTerminal/extension` folder.
 

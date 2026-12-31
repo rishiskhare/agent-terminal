@@ -44,9 +44,15 @@
         Remove-Item -Recurse -Force $tmp
     }
 
-    if (-not (Get-Command agent-browser -ErrorAction Ignore)) {
+    # PowerShell's default policy blocks the .ps1 versions of npm and
+    # agent-browser, but not the .cmd versions.
+    if (Get-Command agent-browser.cmd -ErrorAction Ignore) {
+        agent-browser.cmd upgrade
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not update agent-browser. Run this yourself: agent-browser upgrade"
+        }
+    } elseif (-not (Get-Command agent-browser -ErrorAction Ignore)) {
         Write-Host "Installing agent-browser..."
-        # PowerShell's default policy blocks npm.ps1, but not npm.cmd.
         if (Get-Command npm.cmd -ErrorAction Ignore) { npm.cmd install -g agent-browser }
         if (-not (Get-Command agent-browser -ErrorAction Ignore)) {
             Write-Warning "Could not install agent-browser. Install it, then run this again: https://agent-browser.dev"

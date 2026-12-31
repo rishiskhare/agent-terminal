@@ -44,7 +44,10 @@ main() {
     rm -rf "$dir/extension"
     mv "$tmp/extension" "$dir/extension"
 
-    if ! command -v agent-browser >/dev/null; then
+    if command -v agent-browser >/dev/null; then
+        agent-browser upgrade </dev/null ||
+            echo "warning: could not update agent-browser. Run this yourself: agent-browser upgrade" >&2
+    else
         echo "Installing agent-browser..."
         npm install -g agent-browser </dev/null ||
             echo "warning: could not install agent-browser. Install it, then run this again: https://agent-browser.dev" >&2
