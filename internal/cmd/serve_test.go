@@ -38,7 +38,9 @@ func TestDestroyEndsProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the process to exit", func() bool {
-		return errors.Is(session.Cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone)
+		err := session.Cmd.Process.Signal(syscall.Signal(0))
+		// Windows returns EINVAL for a process that ended and was waited for.
+		return errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL)
 	})
 }
 
