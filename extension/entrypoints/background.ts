@@ -1,3 +1,4 @@
+import { createDebugger } from "~/entrypoints/shared/debugger"
 import { JSONRPCResponse, RequestDestroyTTY } from "~/entrypoints/shared/rpc"
 import { WindowTabState, windowStateKey } from "~/entrypoints/shared/windowTabs"
 import { type Browser } from 'wxt/browser';
@@ -6,6 +7,9 @@ export default defineBackground(() => {
   // Holds the connection attempt, so that concurrent callers share one host.
   let nativePort: Promise<Browser.runtime.Port | null> | null = null;
 
+  let sendToAgentBrowser: (client: string, message: object) => void = () => {};
+  const tabDebugger = createDebugger((client, message) => sendToAgentBrowser(client, message));
+
   function getNativePort(): Promise<Browser.runtime.Port | null> {
     nativePort ??= connectNativePort();
     return nativePort;
@@ -13,10 +17,24 @@ export default defineBackground(() => {
 
   function connectNativePort(): Promise<Browser.runtime.Port | null> {
     const port = browser.runtime.connectNative("com.agentterminal.native");
+    sendToAgentBrowser = (client, message) => port.postMessage({
+      jsonrpc: "2.0",
+      method: "browser.message",
+      params: { client, message },
+    });
+    port.onMessage.addListener(({ method, params }) => {
+      if (method === "browser.message") {
+        void tabDebugger.onMessage(params.terminal, params.client, params.message);
+      } else if (method === "browser.close") {
+        tabDebugger.onClose(params.client);
+      }
+    });
 
     return new Promise((resolve) => {
       port.onDisconnect.addListener(() => {
         console.warn("Native host disconnected:", browser.runtime.lastError?.message);
+        sendToAgentBrowser = () => {};
+        tabDebugger.closeAll();
         nativePort = null;
         resolve(null);
       });

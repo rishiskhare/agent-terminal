@@ -51,9 +51,7 @@ This puts Agent Terminal in the `AgentTerminal` folder in your home folder. It a
 
 **2. Add the extension.** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `AgentTerminal/extension` folder.
 
-**3. Let agents use Chrome.** Turn on remote debugging at `chrome://inspect/#remote-debugging`.
-
-Now click the Agent Terminal icon and start an agent. Click **Allow** when Chrome asks. It asks again after each restart.
+Now click the Agent Terminal icon and start an agent. While an agent controls Chrome, Chrome shows a warning bar. Click **Cancel** in it to stop the agent. To continue, open a new terminal in the side panel.
 
 ### Update, repair or uninstall
 
@@ -62,11 +60,11 @@ Now click the Agent Terminal icon and start an agent. Click **Allow** when Chrom
 
 ## How it works
 
-This extension uses Vercel’s [agent-browser](https://github.com/vercel-labs/agent-browser) CLI, so the extension never touches page DOM. Browser automation runs using normal CLI tools inside the PTY. Agent Terminal does not add heavy MCP servers or a custom automation stack.
+Agents control Chrome with Vercel’s [agent-browser](https://github.com/vercel-labs/agent-browser) CLI. The extension passes its commands to Chrome through Chrome’s [debugger API](https://developer.chrome.com/docs/extensions/reference/api/debugger), so you do not turn on remote debugging. Each terminal connects through its own secret local address, which websites cannot use. Agent Terminal does not add heavy MCP servers or a custom automation stack.
 
 It is a real terminal in Chrome’s side panel: your shell, local files, `git`, language toolchains, existing CLI/agent tools, and whatever else is on your `PATH`. Side-panel terminals start in `~/.local/share/agent-terminal/workspace`. Its `AGENTS.md` tells coding agents to use agent-browser on your live Chrome tabs, and you can add your own instructions outside the marked block. Agents in your other terminals are not affected. OpenClaw uses its own workspace, so it does not read this file.
 
-Because it is just a terminal, you can use any browser automation you prefer: [agent-browser](https://github.com/vercel-labs/agent-browser), Playwright, Puppeteer, Selenium, Chrome DevTools Protocol, or another CLI/MCP you already trust.
+Because it is just a terminal, you can also run any other browser automation that you prefer, such as Playwright, Puppeteer or Selenium. Only agent-browser is set up to control your live Chrome.
 
 ## Usage
 
@@ -79,9 +77,9 @@ Because it is just a terminal, you can use any browser automation you prefer: [a
 ## Features
 
 - **Session survival:** close the side panel and reopen later; the agent is still running
-- **Isolated sessions:** concurrent agents each get their own browser session
+- **Isolated sessions:** concurrent agents each get their own browser session, and cannot see the tabs that another running agent opened
 - **Live Chrome only:** agents use the Chrome that you have open and do not start another browser
-- **Setup doctor:** checks the extension connection, remote debugging, agent-browser and your agents
+- **Setup doctor:** checks the extension connection, agent-browser and your agents
 
 ## Build from source
 
@@ -101,7 +99,7 @@ Then load the `extension/dist/chrome-mv3` folder in Chrome. Run the tests with `
 
 ## Contributing
 
-PRs welcome. For large changes, open an issue first. Keep the extension free of page host permissions, and keep browser automation on the user’s live Chrome.
+PRs welcome. For large changes, open an issue first. Keep the extension’s permissions to a minimum, and keep browser automation on the user’s live Chrome.
 
 ## License
 

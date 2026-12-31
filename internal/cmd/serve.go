@@ -40,6 +40,8 @@ type Session struct {
 	Cmd *pty.Cmd
 	Buf *scrollback.Ring
 
+	browserSecret string // lets this terminal's agent-browser connect to the relay
+
 	mu           sync.Mutex
 	writeMu      sync.Mutex // serializes websocket writes (replay, live, ping)
 	teardownOnce sync.Once
@@ -74,14 +76,26 @@ func (m *SessionManager) wsURL(id string) string {
 	return fmt.Sprintf("ws://127.0.0.1:%d/tty/%s", m.port, id)
 }
 
-func (m *SessionManager) Create(cmdFactory func(tty pty.Pty, id string) (*pty.Cmd, error)) (*Session, error) {
+func (m *SessionManager) terminalForSecret(secret string) (id string, ok bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for id, session := range m.sessions {
+		if session.browserSecret != "" && session.browserSecret == secret {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+func (m *SessionManager) Create(cmdFactory func(tty pty.Pty, id, browserURL string) (*pty.Cmd, error)) (*Session, error) {
 	tty, err := pty.New()
 	if err != nil {
 		return nil, fmt.Errorf("failed to create pty: %w", err)
 	}
 
 	id := strings.ToLower(rand.Text())
-	cmd, err := cmdFactory(tty, id)
+	secret := rand.Text()
+	cmd, err := cmdFactory(tty, id, fmt.Sprintf("ws://127.0.0.1:%d/browser/%s", m.port, secret))
 	if err != nil {
 		tty.Close()
 		return nil, err
@@ -98,6 +112,8 @@ func (m *SessionManager) Create(cmdFactory func(tty pty.Pty, id string) (*pty.Cm
 		Cmd:     cmd,
 		Buf:     scrollback.New(scrollbackBytes),
 		manager: m,
+
+		browserSecret: secret,
 	}
 
 	m.mu.Lock()
@@ -269,7 +285,12 @@ func NewCmdServe() *cobra.Command {
 			sessions := NewSessionManager(port, logger)
 			messagingHost := NewMessagingHost(logger, sessions)
 
-			handler := NewWebSocketHandler(sessions)
+			relay := newRelay(sessions, messagingHost.Notify)
+			messagingHost.HandleNotification("browser.message", relay.fromExtension)
+
+			handler := http.NewServeMux()
+			handler.Handle("/tty/", NewWebSocketHandler(sessions))
+			handler.Handle("/browser/", relay)
 
 			logger.Info("Listening", "port", port)
 
@@ -336,8 +357,8 @@ func NewMessagingHost(logger *slog.Logger, sessions *SessionManager) *jsonrpc.Ho
 			return nil, fmt.Errorf("invalid mode %q", params.Mode)
 		}
 
-		session, err := sessions.Create(func(tty pty.Pty, id string) (*pty.Cmd, error) {
-			return buildPtyCommand(tty, id, app)
+		session, err := sessions.Create(func(tty pty.Pty, id, browserURL string) (*pty.Cmd, error) {
+			return buildPtyCommand(tty, id, browserURL, app)
 		})
 		if err != nil {
 			return nil, err
@@ -504,7 +525,7 @@ func browserSessionName(ttyID string) string {
 
 // buildPtyCommand returns the command for a new terminal. An empty agent runs
 // the configured shell.
-func buildPtyCommand(tty pty.Pty, id, agent string) (*pty.Cmd, error) {
+func buildPtyCommand(tty pty.Pty, id, browserURL, agent string) (*pty.Cmd, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
@@ -529,13 +550,15 @@ func buildPtyCommand(tty pty.Pty, id, agent string) (*pty.Cmd, error) {
 	cmd.Env = append(os.Environ(),
 		"TERM=xterm-256color",
 		"TERM_PROGRAM=agent-terminal",
-		// Makes agent-browser use the running Chrome and never start another one.
-		"AGENT_BROWSER_AUTO_CONNECT=1",
 	)
 	for key, value := range cfg.Env {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	cmd.Env = append(cmd.Env, "AGENT_BROWSER_SESSION="+browserSessionName(id))
+	cmd.Env = append(cmd.Env,
+		"AGENT_BROWSER_SESSION="+browserSessionName(id),
+		// Makes agent-browser use the running Chrome and never start another one.
+		"AGENT_BROWSER_CDP="+browserURL,
+	)
 
 	cmd.Dir, err = ensureWorkspace()
 	if err != nil {

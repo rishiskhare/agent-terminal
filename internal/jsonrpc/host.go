@@ -1,6 +1,7 @@
 package jsonrpc
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -85,12 +86,10 @@ func (h *Host) Listen() error {
 				continue
 			}
 
-			go func() {
-				if err := handler(request.Params); err != nil {
-					h.logger.Error("failed to handle notification", "method", request.Method, "error", err)
-				}
-			}()
-
+			// Not in a goroutine, because notifications must stay in order.
+			if err := handler(request.Params); err != nil {
+				h.logger.Error("failed to handle notification", "method", request.Method, "error", err)
+			}
 			continue
 		}
 
@@ -161,18 +160,25 @@ func (h *Host) Listen() error {
 	}
 }
 
+// Notify sends a message that gets no reply.
+func (h *Host) Notify(method string, params any) error {
+	return h.writeMessage(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+}
+
 // writeMessage writes a 4-byte length header and the message as one frame.
 func (h *Host) writeMessage(data any) error {
-	msg, err := json.Marshal(data)
-	if err != nil {
+	var msg bytes.Buffer
+	encoder := json.NewEncoder(&msg)
+	encoder.SetEscapeHTML(false) // Escaping makes a message with HTML much longer.
+	if err := encoder.Encode(data); err != nil {
 		return err
 	}
-	frame := make([]byte, 0, 4+len(msg))
-	frame = binary.LittleEndian.AppendUint32(frame, uint32(len(msg)))
-	frame = append(frame, msg...)
+	frame := make([]byte, 0, 4+msg.Len())
+	frame = binary.LittleEndian.AppendUint32(frame, uint32(msg.Len()))
+	frame = append(frame, msg.Bytes()...)
 
 	h.outMu.Lock()
 	defer h.outMu.Unlock()
-	_, err = h.out.Write(frame)
+	_, err := h.out.Write(frame)
 	return err
 }

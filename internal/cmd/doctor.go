@@ -7,16 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 )
-
-// minAgentBrowser is the oldest version that keeps the terminals in separate
-// Chrome tabs. Older versions let one agent act in another agent's tab.
-var minAgentBrowser = []int{0, 45, 1}
 
 // check is one line of the doctor's report. A check with a fix has failed.
 type check struct {
@@ -59,25 +54,13 @@ func runChecks() ([]check, error) {
 		host.detail = program
 	}
 
-	debugging := check{label: "Chrome remote debugging", detail: "on"}
-	if enabled, err := remoteDebuggingEnabled(); err != nil {
-		debugging.detail = "Google Chrome's settings were not found"
-		debugging.fix = "Install Google Chrome and open it once"
-	} else if !enabled {
-		debugging.detail = "off"
-		debugging.fix = "Turn it on at chrome://inspect/#remote-debugging"
-	}
-
 	browser := check{label: "agent-browser"}
 	if path, err := findExecutable("agent-browser", cfg.path()); err != nil {
 		browser.detail = "not found"
 		browser.fix = "Run: npm install -g agent-browser. If it is still not found, install Agent Terminal again"
-	} else if version, err := agentBrowserVersion(path, cfg.path()); err != nil {
+	} else if err := runVersion(path, cfg.path()); err != nil {
 		browser.detail = fmt.Sprintf("%s does not run: %v", path, err)
 		browser.fix = "Run: npm install -g agent-browser"
-	} else if slices.Compare(version, minAgentBrowser) < 0 {
-		browser.detail = fmt.Sprintf("version %d.%d.%d is too old", version[0], version[1], version[2])
-		browser.fix = "Close your side-panel terminals, then run: agent-browser upgrade"
 	} else {
 		browser.detail = path
 	}
@@ -88,24 +71,16 @@ func runChecks() ([]check, error) {
 		found.fix = "Install one of " + strings.Join(agents, ", ") + ". If it is still not found, install Agent Terminal again"
 	}
 
-	return []check{host, debugging, browser, found}, nil
+	return []check{host, browser, found}, nil
 }
 
-// agentBrowserVersion returns the major, minor and patch numbers.
-func agentBrowserVersion(program, path string) ([]int, error) {
+// runVersion checks that a program runs, by asking for its version.
+func runVersion(program, path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, "--version")
 	cmd.Env = append(os.Environ(), "PATH="+path)
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	version := make([]int, 3)
-	if _, err := fmt.Sscanf(string(output), "agent-browser %d.%d.%d", &version[0], &version[1], &version[2]); err != nil {
-		return nil, fmt.Errorf("unexpected version %q", strings.TrimSpace(string(output)))
-	}
-	return version, nil
+	return cmd.Run()
 }
 
 // installedProgram returns the program that Chrome starts for the extension.

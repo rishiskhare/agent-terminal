@@ -78,7 +78,8 @@ func TestBuildPtyCommand(t *testing.T) {
 	}
 	defer tty.Close()
 
-	cmd, err := buildPtyCommand(tty, "id", "")
+	browserURL := "ws://127.0.0.1:1/browser/secret"
+	cmd, err := buildPtyCommand(tty, "id", browserURL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,10 +95,10 @@ func TestBuildPtyCommand(t *testing.T) {
 		env[key] = value
 	}
 	for key, want := range map[string]string{
-		"PATH":                       bin,
-		"MINE":                       "1",
-		"AGENT_BROWSER_AUTO_CONNECT": "1",
-		"AGENT_BROWSER_SESSION":      "at-id",
+		"PATH":                  bin,
+		"MINE":                  "1",
+		"AGENT_BROWSER_CDP":     browserURL,
+		"AGENT_BROWSER_SESSION": "at-id",
 	} {
 		if env[key] != want {
 			t.Errorf("got %s=%q, want %q", key, env[key], want)

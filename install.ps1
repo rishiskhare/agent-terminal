@@ -66,7 +66,6 @@
 First installation:
   1. Open chrome://extensions and turn on Developer mode.
   2. Click "Load unpacked" and choose $dir\extension
-  3. Turn on remote debugging at chrome://inspect/#remote-debugging
 
 Update: open chrome://extensions and click reload on Agent Terminal.
 "@

@@ -47,10 +47,9 @@ tab and start Codex from the side panel's `+` menu. If it still fails there, ask
 them to remove `"codexSandboxNetwork": false` from
 `~/.config/agent-terminal/config.json`, and to trust the folder if Codex asks.
 
-Otherwise, ask the user to:
+If the error says that the user stopped browser control, they clicked **Cancel** in
+Chrome's warning bar. Ask them to open a new terminal in the side panel when they
+want to continue.
 
-1. Click **Allow** if Chrome shows “Allow remote debugging?”. Chrome asks again
-   after each restart.
-2. Keep Chrome open, with remote debugging on at `chrome://inspect/#remote-debugging`.
-3. Click **Run doctor** in the extension's options if it still fails.
+Otherwise, ask the user to click **Run doctor** in the extension's options.
 <!-- agent-terminal:end -->

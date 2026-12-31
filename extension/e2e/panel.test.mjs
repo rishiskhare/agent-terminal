@@ -2,7 +2,9 @@
 // Each test gets its own home folder, install and Chrome profile.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
@@ -18,15 +20,22 @@ const chromeDir = process.platform === "darwin"
     ? "Library/Application Support/Google/Chrome"
     : ".config/google-chrome";
 
-let binDir, bin, home, browser, extension, panel;
+let server, site, binDir, bin, home, browser, extension, panel;
 
-before(() => {
+before(async () => {
+    server = http.createServer((_, response) => response.end()).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    site = `http://127.0.0.1:${server.address().port}`;
+
     binDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-terminal-bin-"));
     bin = path.join(binDir, "agent-terminal");
     execFileSync("go", ["build", "-o", bin, "."], { cwd: repoDir, stdio: "inherit" });
 });
 
-after(() => fs.rmSync(binDir, { recursive: true, force: true }));
+after(() => {
+    server.close();
+    fs.rmSync(binDir, { recursive: true, force: true });
+});
 
 beforeEach(async () => {
     // macOS's own temporary folder is too long a path for agent-browser's socket.
@@ -37,22 +46,20 @@ beforeEach(async () => {
     execFileSync(bin, ["install"], { env, stdio: "pipe" });
 
     // Chrome refuses automation in its default profile folder, so use another
-    // one. Link the native host into it, and its debugging port file back out to
-    // where Agent Terminal looks for it.
+    // one and link the native host into it.
     const profile = path.join(home, "profile");
     fs.mkdirSync(profile);
     fs.symlinkSync(path.join(installDir, "NativeMessagingHosts"), path.join(profile, "NativeMessagingHosts"));
-    fs.symlinkSync(path.join(profile, "DevToolsActivePort"), path.join(installDir, "DevToolsActivePort"));
 
     browser = await puppeteer.launch({
         channel: "chrome",
         userDataDir: profile,
         env,
         enableExtensions: [extensionDir],
-        // Puppeteer uses the pipe, which leaves the debugging port to agent-browser.
+        // The pipe keeps Chrome's debugging port closed, as it is for a user.
         pipe: true,
         // Without WebGL, xterm.js draws text as HTML, which the tests can read.
-        args: ["--remote-debugging-port=0", "--disable-3d-apis"],
+        args: ["--disable-3d-apis"],
     });
     await openPanel();
 });
@@ -109,9 +116,9 @@ test("saved settings persist and apply to new terminals", async () => {
     await options.reload();
     await waitForStatus("Loaded.");
     assert.equal(await options.$eval("#env", (el) => el.value), "GREETING=hello");
-    // The test's home folder has no Chrome settings file for the doctor to read.
+    addClaude("exit");
     await options.click("#run-doctor");
-    await waitForStatus("Chrome remote debugging: ");
+    await waitForStatus("Ready.");
     await options.close();
 
     await openTab();
@@ -120,8 +127,7 @@ test("saved settings persist and apply to new terminals", async () => {
 });
 
 test("the menu starts an agent, and a shell follows when it exits", async () => {
-    fs.mkdirSync(path.join(home, "bin"));
-    fs.writeFileSync(path.join(home, "bin/claude"), "#!/bin/sh\necho agent ready\nexec sleep 60\n", { mode: 0o755 });
+    addClaude("echo agent ready\nexec sleep 60");
 
     await panel.click(".at-launcher__chevron");
     await panel.locator(".at-launcher__item ::-p-text(Claude)").click();
@@ -141,7 +147,7 @@ test("agent-browser controls the live tab and exits with Chrome", async () => {
     await page.setContent(`<button onclick="document.title = 'clicked'">Buy</button>`);
 
     // The session starts in its own blank tab, so pick the page's tab first.
-    await run("agent-browser tab t1 && agent-browser click button; echo exit=$?");
+    await run("agent-browser tab t2 && agent-browser click button; echo exit=$?");
     await waitForLine("exit=0");
     assert.equal(await page.title(), "clicked");
 
@@ -154,18 +160,57 @@ test("agent-browser controls the live tab and exits with Chrome", async () => {
 
 test("each terminal controls its own Chrome tab", async () => {
     // Chrome focuses the new page, so click the terminal before typing again.
-    await run("agent-browser open data:,first; echo exit=$?");
+    await run(`agent-browser open ${site}/first; echo exit=$?`);
     await waitForLine("exit=0");
     await panel.click(".xterm-screen");
     await openTab();
-    await run("agent-browser open data:,second; echo exit=$?");
+    await run(`agent-browser open ${site}/second; echo exit=$?`);
     await waitForLine("exit=0");
 
     await panel.click(".at-tabs__tab:not(.at-tabs__tab--active)");
     await waitFor("the first terminal", async () => (await screenLines()).includes("previous tab"));
     await run("agent-browser get url");
-    await waitForLine("data:,first");
+    await waitForLine(`${site}/first`);
 });
+
+test("agents that start at the same time get separate tabs", async () => {
+    // The parentheses keep the shell's messages about background jobs out of the output.
+    const agents = (command) =>
+        `(for i in 1 2 3 4; do AGENT_BROWSER_SESSION=agent$i agent-browser ${command} & done; wait)`;
+    await run(`${agents(`open ${site}/$i >/dev/null`)}; ${agents("get url")}; ${agents("close >/dev/null")}; echo done`);
+    await waitForLine("done");
+    for (const i of [1, 2, 3, 4]) {
+        await waitForLine(`${site}/${i}`);
+    }
+});
+
+test("Cancel in Chrome's warning bar stops the agent until a new terminal opens", async () => {
+    await run(`agent-browser open ${site}/first; echo exit=$?`);
+    await waitForLine("exit=0");
+
+    // No test can click the warning bar, so do what Chrome does after a click.
+    const worker = await browser.waitForTarget((t) => t.type() === "service_worker").then((t) => t.worker());
+    await worker.evaluate(async () => {
+        for (const { attached, tabId } of await chrome.debugger.getTargets()) {
+            if (attached && tabId) {
+                await chrome.debugger.detach({ tabId });
+                chrome.debugger.onDetach.dispatch({ tabId }, "canceled_by_user");
+            }
+        }
+    });
+    await panel.click(".xterm-screen");
+    await run("agent-browser get url 2>&1 | grep -o 'The user stopped browser control'");
+    await waitForLine("The user stopped browser control");
+
+    await openTab();
+    await run(`agent-browser open ${site}/second; echo exit=$?`);
+    await waitForLine("exit=0");
+});
+
+function addClaude(script) {
+    fs.mkdirSync(path.join(home, "bin"));
+    fs.writeFileSync(path.join(home, "bin/claude"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+}
 
 async function openPanel() {
     [extension] = (await browser.extensions()).values();

@@ -2,11 +2,19 @@
 
 package cmd
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"runtime"
+)
 
 // nativeHostManifestPath is a location that Chrome searches by itself.
+// See https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging#native-messaging-host-location
 func nativeHostManifestPath() string {
-	return filepath.Join(chromeUserDataDir(), "NativeMessagingHosts", nativeHostName+".json")
+	chromeDir := filepath.Join(userHomeDir(), ".config", "google-chrome")
+	if runtime.GOOS == "darwin" {
+		chromeDir = filepath.Join(userHomeDir(), "Library", "Application Support", "Google", "Chrome")
+	}
+	return filepath.Join(chromeDir, "NativeMessagingHosts", nativeHostName+".json")
 }
 
 func registerNativeHost(string) error {

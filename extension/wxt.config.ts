@@ -9,6 +9,7 @@ export default defineConfig({
         description: "An integrated terminal for your agent in your browser",
         version: process.env.MANIFEST_VERSION || "0.0.0",
         permissions: [
+            "debugger",
             "nativeMessaging",
             "sidePanel",
             "storage"
