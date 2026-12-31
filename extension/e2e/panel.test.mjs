@@ -29,25 +29,30 @@ before(() => {
 after(() => fs.rmSync(binDir, { recursive: true, force: true }));
 
 beforeEach(async () => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), "agent-terminal-home-"));
+    // macOS's own temporary folder is too long a path for agent-browser's socket.
+    home = fs.mkdtempSync("/tmp/agent-terminal-home-");
     const env = { PATH: process.env.PATH, HOME: home, SHELL: "/bin/sh" };
     const installDir = path.join(home, chromeDir);
     fs.mkdirSync(installDir, { recursive: true });
     execFileSync(bin, ["install"], { env, stdio: "pipe" });
 
     // Chrome refuses automation in its default profile folder, so use another
-    // one that points at the installed native host.
+    // one. Link the native host into it, and its debugging port file back out to
+    // where Agent Terminal looks for it.
     const profile = path.join(home, "profile");
     fs.mkdirSync(profile);
     fs.symlinkSync(path.join(installDir, "NativeMessagingHosts"), path.join(profile, "NativeMessagingHosts"));
+    fs.symlinkSync(path.join(profile, "DevToolsActivePort"), path.join(installDir, "DevToolsActivePort"));
 
     browser = await puppeteer.launch({
         channel: "chrome",
         userDataDir: profile,
         env,
         enableExtensions: [extensionDir],
+        // Puppeteer uses the pipe, which leaves the debugging port to agent-browser.
+        pipe: true,
         // Without WebGL, xterm.js draws text as HTML, which the tests can read.
-        args: ["--disable-3d-apis"],
+        args: ["--remote-debugging-port=0", "--disable-3d-apis"],
     });
     await openPanel();
 });
@@ -55,6 +60,8 @@ beforeEach(async () => {
 afterEach(async () => {
     await browser?.close();
     browser = undefined;
+    // The host still writes to the home folder while it ends its sessions.
+    await waitFor("the native host to exit", () => countHosts() === 0);
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
@@ -107,6 +114,21 @@ test("saved settings persist and apply to new terminals", async () => {
     await openTab();
     await run("echo greeting=$GREETING");
     await waitForLine("greeting=hello");
+});
+
+test("agent-browser controls the live tab and exits with Chrome", async () => {
+    const [page] = await browser.pages();
+    await page.setContent(`<button onclick="document.title = 'clicked'">Buy</button>`);
+
+    await run("agent-browser click button; echo exit=$?");
+    await waitForLine("exit=0");
+    assert.equal(await page.title(), "clicked");
+
+    const [pidFile] = fs.globSync(path.join(home, ".agent-browser/*.pid"));
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    assert.ok(isRunning(pid));
+    await browser.close();
+    await waitFor("agent-browser to exit", () => !isRunning(pid));
 });
 
 async function openPanel() {
