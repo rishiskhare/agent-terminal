@@ -33,22 +33,32 @@ This extension lets coding agents drive the page you’re looking at: open, clic
 
 ## Quick start
 
-**Prerequisites:** [Go](https://go.dev/) 1.24+, [Node.js](https://nodejs.org/en) 22.12+, Chrome.
+You need Google Chrome and [Node.js](https://nodejs.org/en) 22 or newer.
+
+**1. Install.** On macOS or Linux, run this in your terminal:
 
 ```sh
-git clone https://github.com/rishiskhare/agent-terminal.git
-cd agent-terminal
-go build -o agent-terminal .
-./agent-terminal install
-cd extension && npm install && npm run build
+curl -fsSL https://github.com/rishiskhare/agent-terminal/releases/latest/download/install.sh | sh
 ```
 
-Then load the extension in Chrome:
+On Windows, run this in PowerShell:
 
-1. Open `chrome://extensions`
-2. Turn on **Developer mode**
-3. Click **Load unpacked** and choose the `extension/dist/chrome-mv3` folder in this repo
-4. Open the side panel from the Agent Terminal extension icon
+```powershell
+irm https://github.com/rishiskhare/agent-terminal/releases/latest/download/install.ps1 | iex
+```
+
+This puts Agent Terminal in the `AgentTerminal` folder in your home folder. It also installs [agent-browser](https://github.com/vercel-labs/agent-browser) if you do not have it. If you already have it, you need version 0.39 or newer.
+
+**2. Add the extension.** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `AgentTerminal/extension` folder.
+
+**3. Let agents use Chrome.** Turn on remote debugging at `chrome://inspect/#remote-debugging`.
+
+Now click the Agent Terminal icon and start an agent. Click **Allow** when Chrome asks. It asks again after each restart.
+
+### Update, repair or uninstall
+
+- **Update or repair:** run the install command again, then click reload on Agent Terminal at `chrome://extensions`. To see what is wrong, click **Run doctor** in the extension’s options.
+- **Uninstall:** run `~/AgentTerminal/agent-terminal uninstall` and follow the steps that it prints.
 
 ## How it works
 
@@ -63,21 +73,31 @@ Because it is just a terminal, you can use any browser automation you prefer: [a
 - **Browse freely:** while your agent browses the web, you can browse other tabs. No need to keep the agent’s working tab in focus.
 - **Tabs:** up to 8 terminals per Chrome window
 - **One-Click Agent Launcher:** `+` runs your last agent; dropdown menu for Claude, Codex, Cursor, Hermes, OpenClaw, or Terminal
+- **Codex:** start it from the menu. The menu lets Codex’s sandbox use the network, which it needs to reach Chrome. To turn this off, set `"codexSandboxNetwork": false` in the config file
 - **Settings:** shell, theme, font size, env, and Run doctor in Chrome extension options
 
 ## Features
 
 - **Session survival:** close the side panel and reopen later; the agent is still running
 - **Isolated sessions:** concurrent agents each get their own browser session
-- **Live Chrome only:** attaches to your Chrome (never Chrome-for-Testing)
-- **Setup doctor:** detects agent CLIs and sets up launchers and the side-panel workspace
+- **Live Chrome only:** agents use the Chrome that you have open and do not start another browser
+- **Setup doctor:** checks the extension connection, remote debugging, agent-browser and your agents
 
-## Live Chrome
+## Build from source
 
-Agents attach to the Chrome you’re already using. They will not start Chrome-for-Testing. You can keep browsing other tabs; the agent does not need its tab focused to keep working.
+You need [Go](https://go.dev/) 1.24+ and [Node.js](https://nodejs.org/en) 22.12+.
 
-1. Turn on remote debugging once at `chrome://inspect/#remote-debugging` (leave Chrome open)
-2. Click **Allow** if Chrome asks after a restart
+```sh
+git clone https://github.com/rishiskhare/agent-terminal.git
+cd agent-terminal
+go build -o agent-terminal .
+./agent-terminal install
+cd extension
+npm install
+npm run build
+```
+
+Then load the `extension/dist/chrome-mv3` folder in Chrome. Run the tests with `go test ./...`, and with `npm run test:e2e` in the `extension` folder.
 
 ## Contributing
 

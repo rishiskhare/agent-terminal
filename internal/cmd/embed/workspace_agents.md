@@ -52,5 +52,5 @@ Otherwise, ask the user to:
 1. Click **Allow** if Chrome shows “Allow remote debugging?”. Chrome asks again
    after each restart.
 2. Keep Chrome open, with remote debugging on at `chrome://inspect/#remote-debugging`.
-3. Run `agent-terminal doctor` if it still fails.
+3. Click **Run doctor** in the extension's options if it still fails.
 <!-- agent-terminal:end -->

@@ -12,3 +12,7 @@ func nativeHostManifestPath() string {
 func registerNativeHost(string) error {
 	return nil
 }
+
+func unregisterNativeHost() error {
+	return nil
+}

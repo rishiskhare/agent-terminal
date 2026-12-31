@@ -35,6 +35,7 @@ func NewCmdRoot(version string) *cobra.Command {
 	cmd.AddCommand(
 		NewCmdServe(),
 		NewCmdInstall(),
+		NewCmdUninstall(),
 		NewCmdDoctor(),
 		NewCmdLaunch(),
 	)
