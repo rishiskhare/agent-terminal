@@ -7,12 +7,14 @@
     "dev": "wxt",
     "build": "wxt build",
     "zip": "wxt zip",
-    "lint": "oxlint --deny-warnings entrypoints",
+    "lint": "oxlint --deny-warnings entrypoints e2e",
     "compile": "tsc --noEmit",
+    "test:e2e": "wxt build && node --test --test-timeout=30000 \"e2e/*.test.mjs\"",
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
     "oxlint": "^1.100.0",
+    "puppeteer-core": "^26.3.0",
     "typescript": "^5.8.3",
     "wxt": "^0.20.6"
   },
