@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -125,6 +126,23 @@ func (m *SessionManager) Destroy(id string) error {
 	}
 	session.finalize()
 	return nil
+}
+
+// DestroyAll ends every session, including its agent-browser process.
+func (m *SessionManager) DestroyAll() {
+	m.mu.RLock()
+	ids := slices.Collect(maps.Keys(m.sessions))
+	m.mu.RUnlock()
+
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = m.Destroy(id)
+		}()
+	}
+	wg.Wait()
 }
 
 // reap removes a dead session after the PTY child exits (or PTY EOF).
@@ -279,6 +297,7 @@ func NewCmdServe() *cobra.Command {
 
 			err = <-done
 			logger.Info("Shutting down server")
+			sessions.DestroyAll()
 			if shutdownErr := server.Shutdown(context.Background()); shutdownErr != nil {
 				logger.Error("HTTP server shutdown failed", "error", shutdownErr)
 			}
