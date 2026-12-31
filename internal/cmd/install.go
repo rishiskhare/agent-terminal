@@ -148,12 +148,12 @@ func GetBrowsers() ([]Browser, error) {
 	case "linux":
 		linuxConfigDir := filepath.Join(os.Getenv("HOME"), ".config")
 		return []Browser{
-			{filepath.Join(linuxConfigDir, "google-chrome", "native-messaging-hosts")},
-			{filepath.Join(linuxConfigDir, "chromium", "native-messaging-hosts")},
-			{filepath.Join(linuxConfigDir, "microsoft-edge", "native-messaging-hosts")},
-			{filepath.Join(linuxConfigDir, "brave", "native-messaging-hosts")},
-			{filepath.Join(linuxConfigDir, "vivaldi", "native-messaging-hosts")},
-			{filepath.Join(linuxConfigDir, "helium", "native-messaging-hosts")},
+			{filepath.Join(linuxConfigDir, "google-chrome", "NativeMessagingHosts")},
+			{filepath.Join(linuxConfigDir, "chromium", "NativeMessagingHosts")},
+			{filepath.Join(linuxConfigDir, "microsoft-edge", "NativeMessagingHosts")},
+			{filepath.Join(linuxConfigDir, "brave", "NativeMessagingHosts")},
+			{filepath.Join(linuxConfigDir, "vivaldi", "NativeMessagingHosts")},
+			{filepath.Join(linuxConfigDir, "helium", "NativeMessagingHosts")},
 		}, nil
 	}
 
