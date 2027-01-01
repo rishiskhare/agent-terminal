@@ -24,6 +24,10 @@ agent-browser snapshot -i
 - Your session starts in its own blank tab. To work on a page that the user
   already has open, run `agent-browser tab list`, then `agent-browser tab <id>`.
   If it is not clear which tab the user means, ask.
+- If a command fails with “Target closed”, the user closed the tab, or Chrome does
+  not let agents control the page (for example, a page where another extension
+  adds a frame). Continue with `agent-browser tab new "<url>"`. If the same page
+  fails again, tell the user.
 - Act on `@refs`, and take a new snapshot after the page changes.
 - When you know the next steps, send them in one call:
   `agent-browser batch --bail "fill @e1 'Ann'" "click @e3" "snapshot -i"`. End the

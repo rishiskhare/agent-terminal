@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -43,7 +42,7 @@ type Session struct {
 	browserSecret string // lets this terminal's agent-browser connect to the relay
 
 	mu           sync.Mutex
-	writeMu      sync.Mutex // serializes websocket writes (replay, live, ping)
+	writeMu      sync.Mutex // serializes Buf and websocket writes (replay, live, ping)
 	teardownOnce sync.Once
 	client       *websocket.Conn
 	closed       bool
@@ -211,19 +210,20 @@ func (s *Session) readLoop(logger *slog.Logger) {
 		n, err := s.Pty.Read(buf)
 		if n > 0 {
 			chunk := append([]byte(nil), buf[:n]...)
-			_, _ = s.Buf.Write(chunk)
 
+			// Saving and sending are one step, so that a panel that connects in
+			// between does not miss the chunk.
+			s.writeMu.Lock()
+			_, _ = s.Buf.Write(chunk)
 			s.mu.Lock()
 			conn := s.client
 			s.mu.Unlock()
 			if conn != nil {
-				s.writeMu.Lock()
-				writeErr := conn.WriteMessage(websocket.BinaryMessage, chunk)
-				s.writeMu.Unlock()
-				if writeErr != nil {
-					logger.Debug("failed to write tty output to websocket", "error", writeErr)
+				if err := conn.WriteMessage(websocket.BinaryMessage, chunk); err != nil {
+					logger.Debug("failed to write tty output to websocket", "error", err)
 				}
 			}
+			s.writeMu.Unlock()
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {
@@ -655,7 +655,7 @@ func HandleWebsocket(session *Session) http.HandlerFunc {
 				close(done)
 				return
 			}
-			if _, err := session.Pty.Write(bytes.Trim(data, "\x00")); err != nil {
+			if _, err := session.Pty.Write(data); err != nil {
 				log.Printf("failed to write to tty: %s", err)
 				close(done)
 				return

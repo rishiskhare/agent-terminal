@@ -8,18 +8,25 @@ type Params = Record<string, any>;
 type Command = { id: number; method: string; params?: Params; sessionId?: string };
 type Target = { id: string; tabId: number; title: string; url: string };
 
+/**
+ * agent-browser opens a session for every tab when it starts. This file attaches
+ * to a tab only when a session is used. So it leaves the user's other tabs alone,
+ * and a tab that Chrome does not let extensions control does not stop the agent.
+ */
+type Session = { tabId: number; used: boolean };
+
 /** One connected agent-browser. */
 type Client = {
     id: string;
     terminal: string;
-    /** The tabs that it opened. Other clients cannot see them. */
+    /** The tabs that it created. Other clients cannot see them. */
     ownTabs: Set<number>;
-    /** The tab of each session that this file made for it. */
-    sessions: Map<string, number>;
+    /** The sessions that this file made for it. */
+    sessions: Map<string, Session>;
     /** The tab of each session that Chrome made, for example for an iframe. */
     childSessions: Map<string, number>;
-    /** Whether it wants to hear about tabs that open, change or close. */
-    discovers: boolean;
+    /** The tabs that it knows, or undefined if it does not want to hear about tabs. */
+    knownTabs?: Set<number>;
 };
 
 const CANCELLED = "The user stopped browser control in Chrome. Do not retry. "
@@ -62,19 +69,45 @@ export function createDebugger(send: (client: string, message: object) => void) 
         return { targetId: id, type: "page", title, url, attached: attached.has(target.tabId), canAccessOpener: false, openerId };
     }
 
+    /** Tells the clients that a tab opened or changed. */
+    async function announce(tabId: number, openerTabId?: number) {
+        if (clients.size === 0) {
+            return;
+        }
+        const target = (await listTargets()).find((t) => t.tabId === tabId);
+        for (const client of target ? clients.values() : []) {
+            if (!client.knownTabs || !canSee(client, tabId)) {
+                continue;
+            }
+            const method = client.knownTabs.has(tabId) ? "Target.targetInfoChanged" : "Target.targetCreated";
+            client.knownTabs.add(tabId);
+            // With an opener, agent-browser can follow a link to its new tab.
+            const isOpener = openerTabId !== undefined && usedSessions(client, openerTabId).length > 0;
+            const openerId = isOpener ? targetIds.get(openerTabId) : undefined;
+            send(client.id, { method, params: { targetInfo: targetInfo(target!, openerId) } });
+        }
+    }
+
     async function openTab(client: Client, url: string, active: boolean): Promise<Target> {
         const { id } = await browser.tabs.create({ url, active });
         client.ownTabs.add(id!);
+        client.knownTabs?.add(id!);
         const target = (await listTargets()).find((t) => t.tabId === id);
         if (!target) {
-            throw new Error("The new tab closed");
+            throw new Error("Chrome does not let agents control this page");
         }
         return target;
     }
 
+    async function startAttach(tabId: number) {
+        await browser.debugger.attach({ tabId }, "1.3");
+        // Without this, each click in a background tab takes 5 seconds.
+        await browser.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true });
+    }
+
     async function attach(tabId: number) {
         if (!attached.has(tabId)) {
-            attached.set(tabId, browser.debugger.attach({ tabId }, "1.3"));
+            attached.set(tabId, startAttach(tabId));
         }
         try {
             await attached.get(tabId);
@@ -84,8 +117,12 @@ export function createDebugger(send: (client: string, message: object) => void) 
         }
     }
 
+    function usedSessions(client: Client, tabId: number): string[] {
+        return [...client.sessions].filter(([, s]) => s.used && s.tabId === tabId).map(([id]) => id);
+    }
+
     async function detachIfUnused(tabId: number) {
-        const used = [...clients.values()].some((c) => [...c.sessions.values()].includes(tabId));
+        const used = [...clients.values()].some((c) => usedSessions(c, tabId).length > 0);
         if (!used && attached.delete(tabId)) {
             await browser.debugger.detach({ tabId }).catch(() => {}); // The tab may be closed.
         }
@@ -101,7 +138,7 @@ export function createDebugger(send: (client: string, message: object) => void) 
                 return { protocolVersion: "1.3", product: `Chrome/${version}`, revision: "", userAgent: navigator.userAgent, jsVersion: "" };
             }
             case "Target.setDiscoverTargets":
-                client.discovers = params.discover;
+                client.knownTabs = params.discover ? new Set() : undefined;
                 return {};
             case "Target.setAutoAttach":
                 return {}; // Every client attaches to its tabs itself.
@@ -111,6 +148,7 @@ export function createDebugger(send: (client: string, message: object) => void) 
                     await openTab(client, "about:blank", true);
                 }
                 const targets = (await listTargets()).filter((t) => canSee(client, t.tabId));
+                targets.forEach((t) => client.knownTabs?.add(t.tabId));
                 targets.sort((a, b) => Number(client.ownTabs.has(b.tabId)) - Number(client.ownTabs.has(a.tabId)));
                 return { targetInfos: targets.map((t) => targetInfo(t)) };
             }
@@ -123,20 +161,15 @@ export function createDebugger(send: (client: string, message: object) => void) 
                 if (!canSee(client, tabId)) {
                     throw new Error("This tab belongs to another agent");
                 }
-                await attach(tabId);
-                if (!clients.has(client.id)) { // It left in the meantime.
-                    await detachIfUnused(tabId);
-                    throw new Error("The client disconnected");
-                }
                 const sessionId = crypto.randomUUID();
-                client.sessions.set(sessionId, tabId);
+                client.sessions.set(sessionId, { tabId, used: false });
                 return { sessionId };
             }
             case "Target.detachFromTarget": {
-                const tabId = client.sessions.get(params.sessionId);
-                if (tabId !== undefined) {
+                const session = client.sessions.get(params.sessionId);
+                if (session) {
                     client.sessions.delete(params.sessionId);
-                    await detachIfUnused(tabId);
+                    await detachIfUnused(session.tabId);
                 }
                 return {};
             }
@@ -158,8 +191,15 @@ export function createDebugger(send: (client: string, message: object) => void) 
         if (!sessionId) {
             return runBrowserCommand(client, method, params);
         }
-        const tabId = client.sessions.get(sessionId);
-        if (tabId !== undefined) {
+        const session = client.sessions.get(sessionId);
+        if (session) {
+            const { tabId } = session;
+            session.used = true;
+            await attach(tabId);
+            if (!clients.has(client.id)) { // It left in the meantime.
+                await detachIfUnused(tabId);
+                throw new Error("The client disconnected");
+            }
             return await browser.debugger.sendCommand({ tabId }, method, params) ?? {};
         }
         const parentTabId = client.childSessions.get(sessionId);
@@ -171,12 +211,9 @@ export function createDebugger(send: (client: string, message: object) => void) 
 
     browser.debugger.onEvent.addListener(({ tabId, sessionId: childSession }, method, params) => {
         for (const client of clients.values()) {
-            for (const [session, sessionTab] of client.sessions) {
-                if (sessionTab !== tabId) {
-                    continue;
-                }
+            for (const session of usedSessions(client, tabId!)) {
                 if (method === "Target.attachedToTarget") {
-                    client.childSessions.set((params as Params).sessionId, tabId);
+                    client.childSessions.set((params as Params).sessionId, tabId!);
                 }
                 send(client.id, { method, params: params ?? {}, sessionId: childSession ?? session });
                 if (childSession) {
@@ -189,65 +226,40 @@ export function createDebugger(send: (client: string, message: object) => void) 
     browser.debugger.onDetach.addListener(({ tabId }, reason) => {
         attached.delete(tabId!);
         for (const client of clients.values()) {
-            for (const [sessionId, sessionTab] of client.sessions) {
-                if (sessionTab !== tabId) {
-                    continue;
-                }
+            for (const sessionId of usedSessions(client, tabId!)) {
                 client.sessions.delete(sessionId);
                 if (reason === "canceled_by_user") {
                     // The next command gets the reason. After a detached event,
                     // agent-browser would show its own error instead.
                     cancelledTerminals.add(client.terminal);
                 } else {
-                    send(client.id, { method: "Target.detachedFromTarget", params: { sessionId, targetId: targetIds.get(tabId) } });
+                    send(client.id, { method: "Target.detachedFromTarget", params: { sessionId, targetId: targetIds.get(tabId!) } });
                 }
             }
         }
     });
 
-    browser.tabs.onCreated.addListener(async ({ id, openerTabId }) => {
-        // A page that a client controls opened this tab, for example with a link.
-        const openers = [...clients.values()].filter((c) => [...c.sessions.values()].includes(openerTabId!));
-        if (openers.length === 0) {
-            return;
-        }
-        openers.forEach((client) => client.ownTabs.add(id!));
-        const target = (await listTargets()).find((t) => t.tabId === id);
-        for (const client of target ? openers : []) {
-            if (client.discovers) {
-                send(client.id, { method: "Target.targetCreated", params: { targetInfo: targetInfo(target!, targetIds.get(openerTabId!)) } });
-            }
-        }
-    });
+    browser.tabs.onCreated.addListener(({ id, openerTabId }) => void announce(id!, openerTabId));
 
-    browser.tabs.onUpdated.addListener(async (tabId, { status, title }) => {
-        if (clients.size === 0 || (!status && !title)) {
-            return;
-        }
-        const target = (await listTargets()).find((t) => t.tabId === tabId);
-        for (const client of target ? clients.values() : []) {
-            if (client.discovers && canSee(client, tabId)) {
-                send(client.id, { method: "Target.targetInfoChanged", params: { targetInfo: targetInfo(target!) } });
-            }
+    browser.tabs.onUpdated.addListener((tabId, { status, title }) => {
+        if (status || title) {
+            void announce(tabId);
         }
     });
 
     browser.tabs.onRemoved.addListener((tabId) => {
-        const targetId = targetIds.get(tabId);
+        // This does not send Target.targetDestroyed, because agent-browser would
+        // then continue in another tab, which can be the user's. Without it, the
+        // agent's next command fails.
         targetIds.delete(tabId);
-        for (const client of clients.values()) {
-            if (client.discovers && targetId && canSee(client, tabId)) {
-                send(client.id, { method: "Target.targetDestroyed", params: { targetId } });
-            }
-            client.ownTabs.delete(tabId);
-        }
+        clients.forEach((client) => client.ownTabs.delete(tabId));
     });
 
     return {
         async onMessage(terminal: string, id: string, command: Command) {
             let client = clients.get(id);
             if (!client) {
-                client = { id, terminal, ownTabs: new Set(), sessions: new Map(), childSessions: new Map(), discovers: false };
+                client = { id, terminal, ownTabs: new Set(), sessions: new Map(), childSessions: new Map() };
                 clients.set(id, client);
             }
             const { id: commandId, sessionId } = command;
@@ -261,9 +273,9 @@ export function createDebugger(send: (client: string, message: object) => void) 
 
         /** Forgets a client. The tabs that it opened stay open for the user. */
         onClose(id: string) {
-            const tabIds = new Set(clients.get(id)?.sessions.values());
+            const sessions = [...clients.get(id)?.sessions.values() ?? []];
             clients.delete(id);
-            tabIds.forEach((tabId) => void detachIfUnused(tabId));
+            new Set(sessions.map((s) => s.tabId)).forEach((tabId) => void detachIfUnused(tabId));
         },
 
         closeAll() {

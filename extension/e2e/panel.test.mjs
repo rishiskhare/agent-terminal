@@ -23,13 +23,20 @@ const chromeDir = process.platform === "darwin"
 let server, site, binDir, bin, home, browser, extension, panel;
 
 before(async () => {
-    server = http.createServer((_, response) => response.end()).listen(0, "127.0.0.1");
+    const html = `<button onclick="document.title = 'clicked'">Buy</button>`;
+    server = http.createServer((_, response) => {
+        response.setHeader("Content-Type", "text/html");
+        response.end(html);
+    }).listen(0, "127.0.0.1");
     await once(server, "listening");
     site = `http://127.0.0.1:${server.address().port}`;
 
     binDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-terminal-bin-"));
     bin = path.join(binDir, "agent-terminal");
     execFileSync("go", ["build", "-o", bin, "."], { cwd: repoDir, stdio: "inherit" });
+    // The tests run only copies and system programs. Otherwise macOS asks for
+    // access when the repository is in the Desktop, Documents or Downloads folder.
+    fs.copyFileSync(path.join(repoDir, "extension/node_modules/.bin/agent-browser"), path.join(binDir, "agent-browser"));
 });
 
 after(() => {
@@ -40,7 +47,7 @@ after(() => {
 beforeEach(async () => {
     // macOS's own temporary folder is too long a path for agent-browser's socket.
     home = fs.mkdtempSync("/tmp/agent-terminal-home-");
-    const env = { PATH: `${home}/bin:${process.env.PATH}`, HOME: home, SHELL: "/bin/sh" };
+    const env = { PATH: `${home}/bin:${binDir}:/usr/bin:/bin`, HOME: home, SHELL: "/bin/sh" };
     const installDir = path.join(home, chromeDir);
     fs.mkdirSync(installDir, { recursive: true });
     execFileSync(bin, ["install"], { env, stdio: "pipe" });
@@ -102,6 +109,15 @@ test("reloading the panel keeps the session", async () => {
     await waitForLine("kept=yes");
 });
 
+test("Ctrl+Space reaches the program", async () => {
+    await run("echo ready; stty raw -echo; dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' '; stty sane");
+    await waitForLine("ready");
+    await panel.keyboard.down("Control");
+    await panel.keyboard.press("Space");
+    await panel.keyboard.up("Control");
+    await waitForLine("00");
+});
+
 test("saved settings persist and apply to new terminals", async () => {
     const options = await browser.newPage();
     options.setDefaultTimeout(TIMEOUT_MS);
@@ -124,6 +140,33 @@ test("saved settings persist and apply to new terminals", async () => {
     await openTab();
     await run("echo greeting=$GREETING");
     await waitForLine("greeting=hello");
+});
+
+test("saving settings keeps arguments with spaces and can reset the shell", async () => {
+    const configFile = path.join(home, ".config/agent-terminal/config.json");
+    const config = JSON.parse(fs.readFileSync(configFile, "utf8"));
+    const args = ["-c", "echo 'two words'; exec sh"];
+    fs.writeFileSync(configFile, JSON.stringify({ ...config, command: "/bin/bash", args }));
+
+    const options = await browser.newPage();
+    options.setDefaultTimeout(TIMEOUT_MS);
+    await options.goto(`chrome-extension://${extension.id}/options.html`);
+    await options.waitForSelector("#status ::-p-text(Loaded.)");
+    await options.locator("#command").fill("");
+    await options.click("button[type=submit]");
+    await options.waitForSelector("#status ::-p-text(Saved.)");
+
+    const saved = () => JSON.parse(fs.readFileSync(configFile, "utf8"));
+    assert.deepEqual(saved().args, args);
+    assert.equal(saved().command, "");
+
+    // Change the arguments and change them back, without a reload.
+    for (const value of ["-l", args.join(" ")]) {
+        await options.locator("#args").fill(value);
+        await options.click("button[type=submit]");
+        await options.waitForSelector("#status ::-p-text(Saved.)");
+        assert.equal(saved().args.join(" "), value);
+    }
 });
 
 test("the menu starts an agent, and a shell follows when it exits", async () => {
@@ -182,6 +225,64 @@ test("agents that start at the same time get separate tabs", async () => {
     for (const i of [1, 2, 3, 4]) {
         await waitForLine(`${site}/${i}`);
     }
+});
+
+test("an agent works next to a tab that Chrome does not let it control", async () => {
+    // Password managers can add frames like this one.
+    const other = path.join(home, "other-extension");
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, "manifest.json"), JSON.stringify({
+        manifest_version: 3,
+        name: "Other",
+        version: "1",
+        web_accessible_resources: [{ resources: ["frame.html"], matches: ["<all_urls>"] }],
+    }));
+    fs.writeFileSync(path.join(other, "frame.html"), "frame");
+    const id = await browser.installExtension(other);
+    const page = await browser.newPage();
+    await page.goto(site);
+    await page.setContent(`<iframe src="chrome-extension://${id}/frame.html"></iframe>`);
+
+    await panel.click(".xterm-screen");
+    await run(`agent-browser open ${site}/first; echo exit=$?`);
+    await waitForLine("exit=0");
+});
+
+test("an agent can click in a background tab that the user opened later", async () => {
+    await run(`agent-browser open ${site}/first; echo exit=$?`);
+    await waitForLine("exit=0");
+
+    // t1 is the agent's own tab and t2 is Chrome's first tab.
+    const page = await browser.newPage();
+    await page.goto(`${site}/later`);
+    await panel.click(".xterm-screen");
+    await run("clear; agent-browser tab t3; echo switched=$?");
+    await waitForLine("switched=0");
+
+    await (await browser.newPage()).goto(site);
+    await panel.click(".xterm-screen");
+    const start = Date.now();
+    await run("agent-browser click button; echo clicked=$?");
+    await waitForLine("clicked=0");
+    assert.equal(await page.title(), "clicked");
+    assert.ok(Date.now() - start < 3000, "the click was slow");
+});
+
+test("closing the agent's tab does not move the agent into the user's tab", async () => {
+    const [page] = await browser.pages();
+    await page.goto(`${site}/user`);
+    await run(`agent-browser open ${site}/agent; echo exit=$?`);
+    await waitForLine("exit=0");
+
+    const agentPage = (await browser.pages()).find((p) => p.url() === `${site}/agent`);
+    await agentPage.close();
+    await panel.click(".xterm-screen");
+    await run(`clear; agent-browser open ${site}/next; echo closed=$?`);
+    await waitForLine("closed=1");
+    assert.equal(page.url(), `${site}/user`);
+
+    await run(`agent-browser tab new ${site}/next; echo new=$?`);
+    await waitForLine("new=0");
 });
 
 test("Cancel in Chrome's warning bar stops the agent until a new terminal opens", async () => {

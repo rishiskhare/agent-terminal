@@ -85,8 +85,13 @@ func updateConfig(changes map[string]any) error {
 	if err := os.MkdirAll(configDir, 0755); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
-	if err := os.WriteFile(configPath(), append(data, '\n'), 0644); err != nil {
+	// Only the user may read it, because env can hold API keys.
+	if err := os.WriteFile(configPath(), append(data, '\n'), 0600); err != nil {
 		return fmt.Errorf("write config: %w", err)
+	}
+	// WriteFile sets the mode only when it creates the file.
+	if err := os.Chmod(configPath(), 0600); err != nil {
+		return fmt.Errorf("make config private: %w", err)
 	}
 	return nil
 }

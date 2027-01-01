@@ -16,6 +16,8 @@ const themeEl = document.getElementById("theme") as HTMLSelectElement;
 const fontSizeEl = document.getElementById("fontSize") as HTMLInputElement;
 const envEl = document.getElementById("env") as HTMLTextAreaElement;
 
+let savedArgs = "";
+
 function setStatus(message: string, kind: "ok" | "error" | "" = "") {
     statusEl.hidden = !message;
     statusEl.textContent = message;
@@ -99,7 +101,7 @@ async function load() {
 
     commandEl.value = String(config.command ?? "");
     const args = Array.isArray(config.args) ? (config.args as string[]) : [];
-    argsEl.value = args.join(" ");
+    savedArgs = argsEl.value = args.join(" ");
 
     const xterm = (config.xterm && typeof config.xterm === "object")
         ? config.xterm as Record<string, unknown>
@@ -113,9 +115,12 @@ async function save(event: Event) {
     event.preventDefault();
     setStatus("Saving…");
 
+    const args = argsEl.value;
     const config: Record<string, unknown> = {
-        command: commandEl.value.trim() || undefined,
-        args: parseArgs(argsEl.value),
+        command: commandEl.value.trim(), // Empty means the default shell.
+        // The field cannot show which spaces are part of an argument, so save the
+        // arguments only if the user changed them.
+        ...(args !== savedArgs && { args: parseArgs(args) }),
         theme: themeEl.value,
         env: textToEnv(envEl.value),
         xterm: {
@@ -135,6 +140,7 @@ async function save(event: Event) {
         return;
     }
 
+    savedArgs = args;
     setStatus("Saved. Open a new side-panel session to apply.", "ok");
 }
 

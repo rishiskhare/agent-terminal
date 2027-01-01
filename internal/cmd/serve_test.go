@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +53,59 @@ func waitFor(t *testing.T, what string, done func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// countingPty prints the numbers from 1 to last, then waits.
+type countingPty struct {
+	pty.Pty
+	next, last int
+}
+
+func (p *countingPty) Read(buf []byte) (int, error) {
+	if p.next == p.last {
+		select {}
+	}
+	p.next++
+	return copy(buf, fmt.Sprintln(p.next)), nil
+}
+
+func TestConnectingDuringOutputMissesNothing(t *testing.T) {
+	const last = 20000
+	var want strings.Builder
+	for i := range last {
+		fmt.Fprintln(&want, i+1)
+	}
+	sessions := NewSessionManager(0, slog.New(slog.DiscardHandler))
+	session := &Session{ID: "id", Pty: &countingPty{last: last}, Buf: scrollback.New(scrollbackBytes)}
+	sessions.sessions["id"] = session
+	server := httptest.NewServer(NewWebSocketHandler(sessions))
+	defer server.Close()
+
+	go session.readLoop(sessions.logger)
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/tty/id"
+	// Each connection takes the place of the one before it.
+	for range 20 {
+		conn, _, err := websocket.DefaultDialer.Dial(url, http.Header{"Origin": {extensionOrigin}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var got strings.Builder
+		for range 3 {
+			_, message, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got.Write(message)
+			if got.Len() == want.Len() {
+				break
+			}
+		}
+		if !strings.HasPrefix(want.String(), got.String()) {
+			t.Fatal("output is missing")
+		}
 	}
 }
 

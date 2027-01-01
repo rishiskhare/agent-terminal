@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -87,6 +88,15 @@ func TestUpdateConfigKeepsOtherSettings(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+
+	info, err := os.Stat(configPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows does not use these modes.
+	if mode := info.Mode().Perm(); runtime.GOOS != "windows" && mode != 0600 {
+		t.Errorf("got mode %o, want 600", mode)
 	}
 }
 
