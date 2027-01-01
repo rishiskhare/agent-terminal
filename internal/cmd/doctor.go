@@ -57,10 +57,10 @@ func runChecks() ([]check, error) {
 	browser := check{label: "agent-browser"}
 	if path, err := findExecutable("agent-browser", cfg.path()); err != nil {
 		browser.detail = "not found"
-		browser.fix = "Run: npm install -g agent-browser. If it is still not found, install Agent Terminal again"
+		browser.fix = "Install Agent Terminal again"
 	} else if err := runVersion(path, cfg.path()); err != nil {
 		browser.detail = fmt.Sprintf("%s does not run: %v", path, err)
-		browser.fix = "Run: npm install -g agent-browser"
+		browser.fix = "Install Agent Terminal again"
 	} else {
 		browser.detail = path
 	}

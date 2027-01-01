@@ -95,7 +95,7 @@ func TestBuildPtyCommand(t *testing.T) {
 		env[key] = value
 	}
 	for key, want := range map[string]string{
-		"PATH":                  bin,
+		"PATH":                  bundledDir() + string(os.PathListSeparator) + bin,
 		"MINE":                  "1",
 		"AGENT_BROWSER_CDP":     browserURL,
 		"AGENT_BROWSER_SESSION": "at-id",

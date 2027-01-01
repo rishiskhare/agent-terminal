@@ -6,6 +6,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -47,7 +49,11 @@ func install() error {
 	// has, so save this one for finding agents and for new terminals.
 	env := map[string]string{}
 	maps.Copy(env, cfg.Env)
-	env["PATH"] = os.Getenv("PATH")
+	// Leave out the folder that path adds, which is there in our own terminals.
+	dirs := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {
+		return dir == bundledDir()
+	})
+	env["PATH"] = strings.Join(dirs, string(os.PathListSeparator))
 	if err := updateConfig(map[string]any{"env": env}); err != nil {
 		return err
 	}

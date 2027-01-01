@@ -555,6 +555,7 @@ func buildPtyCommand(tty pty.Pty, id, browserURL, agent string) (*pty.Cmd, error
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
 	cmd.Env = append(cmd.Env,
+		"PATH="+cfg.path(),
 		"AGENT_BROWSER_SESSION="+browserSessionName(id),
 		// Makes agent-browser use the running Chrome and never start another one.
 		"AGENT_BROWSER_CDP="+browserURL,

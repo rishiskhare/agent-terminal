@@ -36,7 +36,10 @@ before(async () => {
     execFileSync("go", ["build", "-o", bin, "."], { cwd: repoDir, stdio: "inherit" });
     // The tests run only copies and system programs. Otherwise macOS asks for
     // access when the repository is in the Desktop, Documents or Downloads folder.
-    fs.copyFileSync(path.join(repoDir, "extension/node_modules/.bin/agent-browser"), path.join(binDir, "agent-browser"));
+    // The copy of agent-browser is where the installer puts it.
+    const browserDir = path.join(binDir, "agent-browser/bin");
+    fs.mkdirSync(browserDir, { recursive: true });
+    fs.copyFileSync(path.join(repoDir, "extension/node_modules/.bin/agent-browser"), path.join(browserDir, "agent-browser"));
 });
 
 after(() => {
@@ -47,7 +50,7 @@ after(() => {
 beforeEach(async () => {
     // macOS's own temporary folder is too long a path for agent-browser's socket.
     home = fs.mkdtempSync("/tmp/agent-terminal-home-");
-    const env = { PATH: `${home}/bin:${binDir}:/usr/bin:/bin`, HOME: home, SHELL: "/bin/sh" };
+    const env = { PATH: `${home}/bin:/usr/bin:/bin`, HOME: home, SHELL: "/bin/sh" };
     const installDir = path.join(home, chromeDir);
     fs.mkdirSync(installDir, { recursive: true });
     execFileSync(bin, ["install"], { env, stdio: "pipe" });

@@ -41,17 +41,8 @@ main() {
 
     mkdir -p "$dir"
     mv -f "$tmp/agent-terminal" "$dir/agent-terminal"
-    rm -rf "$dir/extension"
-    mv "$tmp/extension" "$dir/extension"
-
-    if command -v agent-browser >/dev/null; then
-        agent-browser upgrade </dev/null ||
-            echo "warning: could not update agent-browser. Run this yourself: agent-browser upgrade" >&2
-    else
-        echo "Installing agent-browser..."
-        npm install -g agent-browser </dev/null ||
-            echo "warning: could not install agent-browser. Install it, then run this again: https://agent-browser.dev" >&2
-    fi
+    rm -rf "$dir/agent-browser" "$dir/extension"
+    mv "$tmp/agent-browser" "$tmp/extension" "$dir"
 
     "$dir/agent-terminal" install </dev/null
     cat <<EOF

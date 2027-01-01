@@ -36,7 +36,7 @@ func TestDoctor(t *testing.T) {
 	}
 
 	got := report()
-	for _, want := range []string{"Install Agent Terminal again", "npm install -g agent-browser", "Install one of"} {
+	for _, want := range []string{"not installed", "agent-browser: not found", "Install one of"} {
 		if !strings.Contains(got.Message, want) {
 			t.Errorf("message for a new computer is missing %q: %s", want, got.Message)
 		}

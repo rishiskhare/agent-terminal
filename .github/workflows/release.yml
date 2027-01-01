@@ -32,7 +32,20 @@ jobs:
           npm ci
           MANIFEST_VERSION="${VERSION#v}" npm run build
 
-      # Each archive holds the program and the extension, so their versions match.
+      # Gets the version that the tests use. After an update of agent-browser,
+      # update its checksums too.
+      - name: Download agent-browser
+        run: |
+          version=$(node -p "require('./extension/package-lock.json').packages['node_modules/agent-browser'].version")
+          mkdir agent-browser
+          cd agent-browser
+          while read -r _ file; do
+            curl -fsSL --retry 3 -O "https://github.com/vercel-labs/agent-browser/releases/download/v$version/$file"
+          done < ../agent-browser.sha256
+          sha256sum --check ../agent-browser.sha256
+
+      # Each archive holds the program, agent-browser and the extension, so their
+      # versions match.
       - name: Build the archives
         env:
           CGO_ENABLED: 0
@@ -40,13 +53,25 @@ jobs:
           mkdir release
           for os in darwin linux windows; do
             for arch in amd64 arm64; do
-              program=agent-terminal
-              if [ "$os" = windows ]; then program=agent-terminal.exe; fi
+              case $os-$arch in
+                darwin-amd64) browser=agent-browser-darwin-x64 ;;
+                darwin-arm64) browser=agent-browser-darwin-arm64 ;;
+                # These run on every Linux, because they need no system libraries.
+                linux-amd64) browser=agent-browser-linux-musl-x64 ;;
+                linux-arm64) browser=agent-browser-linux-musl-arm64 ;;
+                # There is no arm64 version, but Windows 11 on arm64 runs this one.
+                windows-*) browser=agent-browser-win32-x64.exe ;;
+              esac
+              if [ "$os" = windows ]; then exe=.exe; else exe=""; fi
               dir=$(mktemp -d)
-              GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${VERSION#v}" -o "$dir/$program" .
+              GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${VERSION#v}" -o "$dir/agent-terminal$exe" .
+              # agent-browser finds its guides for agents next to its bin folder.
+              mkdir -p "$dir/agent-browser/bin"
+              install -m 755 "agent-browser/$browser" "$dir/agent-browser/bin/agent-browser$exe"
+              cp -R extension/node_modules/agent-browser/{LICENSE,skills,skill-data} "$dir/agent-browser"
               cp -R extension/dist/chrome-mv3 "$dir/extension"
               cp LICENSE "$dir"
-              tar -czf "release/agent-terminal-$os-$arch.tar.gz" -C "$dir" "$program" extension LICENSE
+              tar -czf "release/agent-terminal-$os-$arch.tar.gz" -C "$dir" "agent-terminal$exe" agent-browser extension LICENSE
             done
           done
           cp install.sh install.ps1 release
@@ -85,6 +110,7 @@ jobs:
           done
           test -f ~/Applications/AgentTerminal/extension/manifest.json
           ~/Applications/AgentTerminal/agent-terminal --version
+          ~/Applications/AgentTerminal/agent-browser/bin/agent-browser skills get core > /dev/null
           ~/Applications/AgentTerminal/agent-terminal uninstall
 
       - name: Test the installer on Windows
@@ -93,11 +119,18 @@ jobs:
         run: |
           $server = Start-Process python -ArgumentList "-m http.server 8000 --bind 127.0.0.1 --directory release" -PassThru
           curl.exe -fsS --retry 10 --retry-connrefused -o NUL "$env:AGENT_TERMINAL_DOWNLOAD_URL/SHA256SUMS"
+          $dir = "$env:LOCALAPPDATA\Programs\AgentTerminal"
+          $browser = "$dir\agent-browser\bin\agent-browser.exe"
           foreach ($run in "first", "second") {
             Write-Host "== $run installation"
             Get-Content -Raw release/install.ps1 | Invoke-Expression
+            # Keeps running, so the second installation replaces a program in use.
+            & $browser open about:blank
+            if (-not (Get-Process agent-browser -ErrorAction Ignore)) { throw "agent-browser is not running." }
           }
-          $dir = "$env:LOCALAPPDATA\Programs\AgentTerminal"
+          & $browser close
+          & $browser skills get core | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "agent-browser does not work." }
           if (-not (Test-Path "$dir\extension\manifest.json")) { throw "The extension is missing." }
           & "$dir\agent-terminal.exe" --version
           & "$dir\agent-terminal.exe" uninstall

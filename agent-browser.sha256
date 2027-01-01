@@ -1,0 +1,5 @@
+2d066f18d715ef7e89eb5bd4026cd2a266e9532c9e1dcd07fe018bdf87183fc7  agent-browser-darwin-arm64
+8bedfd15ffc822f171ea835272d2afb0524489ecbf1204ea4d52d8c8dcf17e7b  agent-browser-darwin-x64
+e3557e14509dcdb6cbdc18d8c740a1dd95470e185d54ee555aea28c2164d8c5d  agent-browser-linux-musl-arm64
+34c35e3092926ac095dc36a1772980463a1d10012d2a93699bc253869b013a55  agent-browser-linux-musl-x64
+a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29  agent-browser-win32-x64.exe

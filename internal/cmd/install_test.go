@@ -14,7 +14,8 @@ func TestInstall(t *testing.T) {
 	}
 	useTempHome(t)
 	bin := t.TempDir()
-	t.Setenv("PATH", bin)
+	// Our own terminals have the folder of agent-browser too.
+	t.Setenv("PATH", bundledDir()+string(os.PathListSeparator)+bin)
 	writeTestFile(t, configPath(), `{"theme":"Dracula","env":{"PATH":"/old","MINE":"1"}}`)
 	oldWrapper := filepath.Join(dataDir, "bin", "agent-browser")
 	if err := os.MkdirAll(filepath.Dir(oldWrapper), 0755); err != nil {
@@ -48,7 +49,7 @@ func TestInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.path() != bin || cfg.Env["MINE"] != "1" || cfg.Theme != "Dracula" {
+	if cfg.Env["PATH"] != bin || cfg.Env["MINE"] != "1" || cfg.Theme != "Dracula" {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
 	if _, err := os.Stat(oldWrapper); !os.IsNotExist(err) {

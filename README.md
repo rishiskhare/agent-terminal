@@ -33,7 +33,7 @@ This extension lets coding agents drive the page you’re looking at: open, clic
 
 ## Quick start
 
-You need Google Chrome and [Node.js](https://nodejs.org/en) 22 or newer.
+You need Google Chrome and a coding agent, such as Claude Code or Codex.
 
 **1. Install.** On macOS or Linux, run this in your terminal:
 
@@ -47,7 +47,7 @@ On Windows, run this in PowerShell:
 irm https://github.com/rishiskhare/agent-terminal/releases/latest/download/install.ps1 | iex
 ```
 
-This puts Agent Terminal in `~/Applications/AgentTerminal`, or in `%LOCALAPPDATA%\Programs\AgentTerminal` on Windows. It also installs [agent-browser](https://github.com/vercel-labs/agent-browser), the tool that controls Chrome, or updates it if you have it.
+This puts Agent Terminal in `~/Applications/AgentTerminal`, or in `%LOCALAPPDATA%\Programs\AgentTerminal` on Windows. It includes [agent-browser](https://github.com/vercel-labs/agent-browser), the tool that controls Chrome, and does not change a copy that you already have.
 
 **2. Add the extension.** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder in the `AgentTerminal` folder. The install command prints its full path. On Windows, paste that path into the folder window, because `AppData` is hidden.
 
@@ -88,6 +88,7 @@ You need [Go](https://go.dev/) 1.24+ and [Node.js](https://nodejs.org/en) 22.12+
 ```sh
 git clone https://github.com/rishiskhare/agent-terminal.git
 cd agent-terminal
+npm install -g agent-browser
 go build -o agent-terminal .
 ./agent-terminal install
 cd extension

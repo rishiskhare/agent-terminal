@@ -32,32 +32,21 @@
         & "$env:SystemRoot\System32\tar.exe" -xzf "$tmp\$archive" -C $tmp
         if ($LASTEXITCODE -ne 0) { throw "Could not unpack $archive." }
 
-        # Windows can rename a program that Chrome is using, but not replace it.
+        # Windows can move a program that is running, but not replace it.
         New-Item -ItemType Directory -Force $dir | Out-Null
         Remove-Item "$dir\*.old" -ErrorAction Ignore
-        if (Test-Path "$dir\agent-terminal.exe") {
-            Rename-Item "$dir\agent-terminal.exe" "$([guid]::NewGuid()).old"
+        foreach ($program in "agent-terminal.exe", "agent-browser\bin\agent-browser.exe") {
+            if (Test-Path "$dir\$program") {
+                Move-Item "$dir\$program" "$dir\$([guid]::NewGuid()).old"
+            }
         }
         Move-Item "$tmp\agent-terminal.exe" "$dir\agent-terminal.exe"
-        if (Test-Path "$dir\extension") { Remove-Item -Recurse -Force "$dir\extension" }
-        Move-Item "$tmp\extension" "$dir\extension"
+        foreach ($folder in "agent-browser", "extension") {
+            if (Test-Path "$dir\$folder") { Remove-Item -Recurse -Force "$dir\$folder" }
+            Move-Item "$tmp\$folder" "$dir\$folder"
+        }
     } finally {
         Remove-Item -Recurse -Force $tmp
-    }
-
-    # PowerShell's default policy blocks the .ps1 versions of npm and
-    # agent-browser, but not the .cmd versions.
-    if (Get-Command agent-browser.cmd -ErrorAction Ignore) {
-        agent-browser.cmd upgrade
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Could not update agent-browser. Run this yourself: agent-browser upgrade"
-        }
-    } elseif (-not (Get-Command agent-browser -ErrorAction Ignore)) {
-        Write-Host "Installing agent-browser..."
-        if (Get-Command npm.cmd -ErrorAction Ignore) { npm.cmd install -g agent-browser }
-        if (-not (Get-Command agent-browser -ErrorAction Ignore)) {
-            Write-Warning "Could not install agent-browser. Install it, then run this again: https://agent-browser.dev"
-        }
     }
 
     & "$dir\agent-terminal.exe" install

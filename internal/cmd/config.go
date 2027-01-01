@@ -27,12 +27,27 @@ type config struct {
 	CodexSandboxNetwork bool `json:"codexSandboxNetwork"`
 }
 
-// path returns the PATH for finding programs and for new terminals.
+// path returns the PATH for finding programs and for new terminals. It starts
+// with the folder of the agent-browser that is installed with this program.
 func (c config) path() string {
-	if saved := c.Env["PATH"]; saved != "" {
-		return saved
+	path := c.Env["PATH"]
+	if path == "" {
+		path = os.Getenv("PATH")
 	}
-	return os.Getenv("PATH")
+	if dir := bundledDir(); dir != "" {
+		return dir + string(os.PathListSeparator) + path
+	}
+	return path
+}
+
+// bundledDir returns the folder of the agent-browser that is installed with
+// this program, or "" if the location of this program is unknown.
+func bundledDir() string {
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(self), "agent-browser", "bin")
 }
 
 func configPath() string {
