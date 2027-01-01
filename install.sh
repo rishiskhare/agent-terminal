@@ -11,7 +11,7 @@ fail() {
 # this function is the last line.
 main() {
     url=${AGENT_TERMINAL_DOWNLOAD_URL:-https://github.com/rishiskhare/agent-terminal/releases/latest/download}
-    dir=$HOME/AgentTerminal
+    dir=$HOME/Applications/AgentTerminal
 
     case $(uname -s) in
         Darwin) os=darwin ;;

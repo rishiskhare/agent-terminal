@@ -7,7 +7,7 @@
 
     $url = "https://github.com/rishiskhare/agent-terminal/releases/latest/download"
     if ($env:AGENT_TERMINAL_DOWNLOAD_URL) { $url = $env:AGENT_TERMINAL_DOWNLOAD_URL }
-    $dir = Join-Path $HOME "AgentTerminal"
+    $dir = "$env:LOCALAPPDATA\Programs\AgentTerminal"
 
     $system = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
     $arch = switch ("$system") {
@@ -17,7 +17,8 @@
     }
     $archive = "agent-terminal-windows-$arch.tar.gz"
 
-    $tmp = Join-Path $HOME ".agent-terminal-install.$([guid]::NewGuid())"
+    # Windows cannot move a folder to another disk, so use the one of $dir.
+    $tmp = "$env:LOCALAPPDATA\agent-terminal-install.$([guid]::NewGuid())"
     New-Item -ItemType Directory $tmp | Out-Null
     try {
         Write-Host "Downloading Agent Terminal..."

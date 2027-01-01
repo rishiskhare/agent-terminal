@@ -47,16 +47,16 @@ On Windows, run this in PowerShell:
 irm https://github.com/rishiskhare/agent-terminal/releases/latest/download/install.ps1 | iex
 ```
 
-This puts Agent Terminal in the `AgentTerminal` folder in your home folder. It also installs [agent-browser](https://github.com/vercel-labs/agent-browser), the tool that controls Chrome, or updates it if you have it.
+This puts Agent Terminal in `~/Applications/AgentTerminal`, or in `%LOCALAPPDATA%\Programs\AgentTerminal` on Windows. It also installs [agent-browser](https://github.com/vercel-labs/agent-browser), the tool that controls Chrome, or updates it if you have it.
 
-**2. Add the extension.** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `AgentTerminal/extension` folder.
+**2. Add the extension.** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder in the `AgentTerminal` folder. The install command prints its full path. On Windows, paste that path into the folder window, because `AppData` is hidden.
 
 Now click the Agent Terminal icon and start an agent. While an agent controls Chrome, Chrome shows a warning bar. Click **Cancel** in it to stop the agent. To continue, open a new terminal in the side panel.
 
 ### Update, repair or uninstall
 
 - **Update or repair:** run the install command again, then click reload on Agent Terminal at `chrome://extensions`. To see what is wrong, click **Run doctor** in the extension’s options.
-- **Uninstall:** run `~/AgentTerminal/agent-terminal uninstall` and follow the steps that it prints.
+- **Uninstall:** run `~/Applications/AgentTerminal/agent-terminal uninstall` and follow the steps that it prints. In PowerShell on Windows, run `& "$env:LOCALAPPDATA\Programs\AgentTerminal\agent-terminal.exe" uninstall`.
 
 ## How it works
 
@@ -77,7 +77,7 @@ Because it is just a terminal, you can also run any other browser automation tha
 ## Features
 
 - **Session survival:** close the side panel and reopen later; the agent is still running
-- **Isolated sessions:** concurrent agents each get their own browser session, and cannot see the tabs that another running agent opened
+- **Isolated sessions:** concurrent agents each get their own browser session and tab, which other running agents cannot see
 - **Live Chrome only:** agents use the Chrome that you have open and do not start another browser
 - **Setup doctor:** checks the extension connection, agent-browser and your agents
 

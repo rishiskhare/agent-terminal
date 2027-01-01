@@ -83,9 +83,9 @@ jobs:
             echo "== $run installation"
             curl -fsSL "$AGENT_TERMINAL_DOWNLOAD_URL/install.sh" | sh
           done
-          test -f ~/AgentTerminal/extension/manifest.json
-          ~/AgentTerminal/agent-terminal --version
-          ~/AgentTerminal/agent-terminal uninstall
+          test -f ~/Applications/AgentTerminal/extension/manifest.json
+          ~/Applications/AgentTerminal/agent-terminal --version
+          ~/Applications/AgentTerminal/agent-terminal uninstall
 
       - name: Test the installer on Windows
         if: runner.os == 'Windows'
@@ -97,9 +97,10 @@ jobs:
             Write-Host "== $run installation"
             Get-Content -Raw release/install.ps1 | Invoke-Expression
           }
-          if (-not (Test-Path ~/AgentTerminal/extension/manifest.json)) { throw "The extension is missing." }
-          & "$HOME/AgentTerminal/agent-terminal.exe" --version
-          & "$HOME/AgentTerminal/agent-terminal.exe" uninstall
+          $dir = "$env:LOCALAPPDATA\Programs\AgentTerminal"
+          if (-not (Test-Path "$dir\extension\manifest.json")) { throw "The extension is missing." }
+          & "$dir\agent-terminal.exe" --version
+          & "$dir\agent-terminal.exe" uninstall
           if ($LASTEXITCODE -ne 0) { throw "Uninstall failed." }
           Stop-Process $server.Id
 
